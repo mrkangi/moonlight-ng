@@ -51,7 +51,7 @@ NavigableDialog {
             wrapMode: Text.Wrap
             elide: Label.ElideRight
             color: "#D8DDE8"
-            font.pixelSize: 14.5
+            font.pixelSize: 15
             lineHeight: 1.35
 
             Layout.maximumWidth: 420
@@ -71,7 +71,7 @@ NavigableDialog {
             id: dlgBtn
             implicitHeight: 40
             implicitWidth: Math.max(88, dlgBtnLabel.implicitWidth + 36)
-            font.pixelSize: 13.5
+            font.pixelSize: 14
             font.weight: Font.DemiBold
             hoverEnabled: true
 

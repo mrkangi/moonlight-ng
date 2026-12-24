@@ -352,7 +352,7 @@ Item {
                     anchors.margins: 14
                     text: model.name
                     color: "#F5F6F8"
-                    font.pixelSize: 14.5
+                    font.pixelSize: 15
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     maximumLineCount: 2

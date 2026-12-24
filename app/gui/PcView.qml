@@ -462,7 +462,7 @@ Item {
                 }
             }
             Text {
-                font.pixelSize: 13.5
+                font.pixelSize: 14
                 font.weight: Font.Medium
                 color: "#9AA2B2"
                 text: {

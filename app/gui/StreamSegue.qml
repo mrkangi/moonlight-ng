@@ -232,7 +232,7 @@ Item {
         anchors.bottomMargin: 48
         anchors.horizontalCenter: parent.horizontalCenter
         color: "#768092"
-        font.pixelSize: 13.5
+        font.pixelSize: 14
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
     }
