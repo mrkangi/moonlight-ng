@@ -134,6 +134,8 @@ signals:
 
     void connectionStarted();
 
+    void windowReady();
+
     void displayLaunchError(QString text);
 
     void quitStarting();

@@ -48,10 +48,12 @@ export function ModalSheet({
 
 export function AddPcModal({
   open,
+  focusIndex = 0,
   onClose,
   onSubmit,
 }: {
   open: boolean;
+  focusIndex?: number;
   onClose: () => void;
   onSubmit: (address: string, name?: string) => Promise<string | null>;
 }) {
@@ -108,7 +110,7 @@ export function AddPcModal({
         <input
           ref={inputRef}
           id="add-host-ip"
-          className="text-input"
+          className={`text-input ${focusIndex === 0 ? 'focused' : ''}`}
           placeholder="例如 192.168.1.42"
           value={address}
           onChange={(e) => {
@@ -121,17 +123,28 @@ export function AddPcModal({
         </label>
         <input
           id="add-host-name"
-          className="text-input"
+          className={`text-input ${focusIndex === 1 ? 'focused' : ''}`}
           placeholder="留空则自动使用地址作为名称"
           value={alias}
           onChange={(e) => setAlias(e.target.value)}
         />
         {error && <p className="field-error">{error}</p>}
         <div className="sheet-actions">
-          <button type="button" className="btn sm" onClick={onClose} disabled={busy}>
+          <button
+            id="add-host-cancel"
+            type="button"
+            className={`btn sm ${focusIndex === 2 ? 'focused' : ''}`}
+            onClick={onClose}
+            disabled={busy}
+          >
             取消
           </button>
-          <button type="submit" className="btn sm solid" disabled={busy}>
+          <button
+            id="add-host-submit"
+            type="submit"
+            className={`btn sm solid ${focusIndex === 3 ? 'focused' : ''}`}
+            disabled={busy}
+          >
             {busy ? '正在检测…' : '添加主机'}
           </button>
         </div>
@@ -196,11 +209,13 @@ export function PinPairModal({
 export function RenamePcModal({
   open,
   initialName,
+  focusIndex = 0,
   onClose,
   onSave,
 }: {
   open: boolean;
   initialName: string;
+  focusIndex?: number;
   onClose: () => void;
   onSave: (name: string) => void;
 }) {
@@ -232,13 +247,27 @@ export function RenamePcModal({
       >
         <input
           ref={inputRef}
-          className="text-input"
+          id="rename-host-input"
+          className={`text-input ${focusIndex === 0 ? 'focused' : ''}`}
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
         <div className="sheet-actions">
-          <button type="button" className="btn sm" onClick={onClose}>取消</button>
-          <button type="submit" className="btn sm solid">保存</button>
+          <button
+            id="rename-host-cancel"
+            type="button"
+            className={`btn sm ${focusIndex === 1 ? 'focused' : ''}`}
+            onClick={onClose}
+          >
+            取消
+          </button>
+          <button
+            id="rename-host-save"
+            type="submit"
+            className={`btn sm solid ${focusIndex === 2 ? 'focused' : ''}`}
+          >
+            保存
+          </button>
         </div>
       </form>
     </ModalSheet>
@@ -280,6 +309,7 @@ export function ConfirmModal({
   message,
   confirmLabel,
   danger = true,
+  focusIndex = 0,
   onCancel,
   onConfirm,
 }: {
@@ -288,6 +318,7 @@ export function ConfirmModal({
   message: string;
   confirmLabel: string;
   danger?: boolean;
+  focusIndex?: 0 | 1;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -296,12 +327,16 @@ export function ConfirmModal({
       <h3 className="sheet-title">{title}</h3>
       <p className="sheet-sub" style={{ maxWidth: 380 }}>{message}</p>
       <div className="sheet-actions center">
-        <button type="button" className="btn sm focused" onClick={onCancel}>
+        <button
+          type="button"
+          className={`btn sm ${focusIndex === 0 ? 'focused' : ''}`}
+          onClick={onCancel}
+        >
           取消
         </button>
         <button
           type="button"
-          className={`btn sm ${danger ? 'danger' : 'solid'}`}
+          className={`btn sm ${danger ? 'danger' : 'solid'} ${focusIndex === 1 ? 'focused' : ''}`}
           onClick={onConfirm}
         >
           {confirmLabel}

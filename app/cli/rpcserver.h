@@ -60,6 +60,7 @@ private slots:
     void onStreamStageStarting(QString stage);
     void onStreamStageFailed(QString stage, int errorCode, QString failingPorts);
     void onStreamConnectionStarted();
+    void onStreamWindowReady();
     void onStreamDisplayLaunchError(QString text);
     void onStreamQuitStarting();
     void onStreamSessionFinished(int portTestResult);

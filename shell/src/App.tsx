@@ -47,7 +47,7 @@ import {
 import { useGamepad, type PadAction } from './lib/useGamepad';
 import { AppsView } from './views/AppsView';
 import { HostsView } from './views/HostsView';
-import { SETTINGS_CATS, SettingsView } from './views/SettingsView';
+import { SETTINGS_CATS, SettingsView, buildSettingsRows } from './views/SettingsView';
 
 function useClock(): string {
   const format = () => {
@@ -112,6 +112,18 @@ export default function App() {
   const [appFocus, setAppFocus] = useState<'rail' | 'cta' | 'quit' | 'options'>('rail');
 
   const [settingsCat, setSettingsCat] = useState<SettingsCatId>(boot.cat ?? 'basic');
+  const [settingsZone, setSettingsZone] = useState<'cats' | 'rows'>('cats');
+  const [settingsRowIdx, setSettingsRowIdx] = useState(0);
+  const [confirmFocusIdx, setConfirmFocusIdx] = useState<0 | 1>(0);
+  const [addFocusIdx, setAddFocusIdx] = useState(0);
+  const [renameFocusIdx, setRenameFocusIdx] = useState(0);
+  const navRef = useRef<(action: PadAction) => void>(() => {});
+  const { connectedName } = useGamepad((action) => navRef.current(action), {
+    swapFaceButtons: prefs.swapFaceButtons,
+    onGlyphHint: (kind) => {
+      setPrefs((prev) => (prev.glyph === kind ? prev : { ...prev, glyph: kind }));
+    },
+  });
 
   // Modals & overlays
   const [addOpen, setAddOpen] = useState(boot.modal === 'add');
@@ -353,6 +365,42 @@ export default function App() {
     },
     []
   );
+
+  const handleResetPrefs = useCallback(() => {
+    setPrefs(DEFAULT_PREFS);
+    showToast('已恢复全部默认设置');
+  }, [showToast]);
+
+  const settingsRows = useMemo(
+    () =>
+      buildSettingsRows(
+        settingsCat,
+        prefs,
+        moonlightFound,
+        connectedName,
+        updatePrefs,
+        handleResetPrefs
+      ),
+    [connectedName, handleResetPrefs, moonlightFound, prefs, settingsCat, updatePrefs]
+  );
+
+  // Reset row focus whenever switching settings category
+  useEffect(() => {
+    setSettingsRowIdx(0);
+  }, [settingsCat]);
+
+  // Always default destructive confirm dialog focus to Cancel (index 0)
+  useEffect(() => {
+    if (confirmModal) setConfirmFocusIdx(0);
+  }, [confirmModal]);
+
+  useEffect(() => {
+    if (addOpen) setAddFocusIdx(0);
+  }, [addOpen]);
+
+  useEffect(() => {
+    if (renameTarget) setRenameFocusIdx(0);
+  }, [renameTarget]);
 
   const activeHost = useMemo(
     () => hosts.find((h) => h.id === activeHostId) ?? null,
@@ -706,6 +754,10 @@ export default function App() {
       setSegue(null);
       return;
     }
+    if (page === 'settings' && settingsZone === 'rows') {
+      setSettingsZone('cats');
+      return;
+    }
     if (page !== 'hosts') {
       setDirection(-1);
       setPage('hosts');
@@ -719,11 +771,13 @@ export default function App() {
         onConfirm: () => void quitShell(),
       });
     }
-  }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, renameTarget, segue]);
+  }, [addOpen, confirmModal, ctxMenu, infoModal, page, pairState, renameTarget, segue, settingsZone]);
 
   const openSettings = useCallback(() => {
     if (page === 'settings') return;
     setDirection(1);
+    setSettingsZone('cats');
+    setSettingsRowIdx(0);
     setPage('settings');
   }, [page]);
 
@@ -733,11 +787,63 @@ export default function App() {
         goBack();
         return;
       }
-      if (segue || addOpen || renameTarget || pairState) {
+      if (segue) {
+        return;
+      }
+      if (addOpen) {
+        const blurActive = () => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        };
+        if (action === 'down') {
+          blurActive();
+          setAddFocusIdx((i) => (i === 0 ? 1 : i === 1 ? 3 : i));
+        } else if (action === 'up') {
+          blurActive();
+          setAddFocusIdx((i) => (i >= 2 ? 1 : 0));
+        } else if (action === 'left' && addFocusIdx === 3) {
+          setAddFocusIdx(2);
+        } else if (action === 'right' && addFocusIdx === 2) {
+          setAddFocusIdx(3);
+        } else if (action === 'confirm') {
+          if (addFocusIdx === 0) document.getElementById('add-host-ip')?.focus();
+          else if (addFocusIdx === 1) document.getElementById('add-host-name')?.focus();
+          else if (addFocusIdx === 2) setAddOpen(false);
+          else if (addFocusIdx === 3) document.getElementById('add-host-submit')?.click();
+        }
+        return;
+      }
+      if (renameTarget) {
+        const blurActive = () => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        };
+        if (action === 'down') {
+          blurActive();
+          setRenameFocusIdx((i) => (i === 0 ? 2 : i));
+        } else if (action === 'up') {
+          blurActive();
+          setRenameFocusIdx(0);
+        } else if (action === 'left' && renameFocusIdx === 2) {
+          setRenameFocusIdx(1);
+        } else if (action === 'right' && renameFocusIdx === 1) {
+          setRenameFocusIdx(2);
+        } else if (action === 'confirm') {
+          if (renameFocusIdx === 0) document.getElementById('rename-host-input')?.focus();
+          else if (renameFocusIdx === 1) setRenameTarget(null);
+          else if (renameFocusIdx === 2) document.getElementById('rename-host-save')?.click();
+        }
+        return;
+      }
+      if (pairState) {
+        if (action === 'confirm') setPairState(null);
         return;
       }
       if (confirmModal) {
-        if (action === 'confirm') confirmModal.onConfirm();
+        if (action === 'left') setConfirmFocusIdx(0);
+        else if (action === 'right') setConfirmFocusIdx(1);
+        else if (action === 'confirm') {
+          if (confirmFocusIdx === 0) setConfirmModal(null);
+          else confirmModal.onConfirm();
+        }
         return;
       }
       if (infoModal) {
@@ -763,11 +869,20 @@ export default function App() {
         return;
       }
       if (action === 'menu') {
-        openSettings();
+        if (page === 'settings') {
+          setDirection(-1);
+          setPage('hosts');
+        } else {
+          openSettings();
+        }
         return;
       }
 
       if (page === 'hosts') {
+        if (action === 'rb') {
+          openSettings();
+          return;
+        }
         const total = hosts.length + 1;
         const selectedHost = hostIdx < hosts.length ? hosts[hostIdx] : null;
         if (hostFocus === 'rail') {
@@ -827,17 +942,79 @@ export default function App() {
 
       if (page === 'settings') {
         const curIdx = SETTINGS_CATS.findIndex((c) => c.id === settingsCat);
-        if (action === 'up') {
+        if (action === 'lb') {
           setSettingsCat(SETTINGS_CATS[(curIdx - 1 + SETTINGS_CATS.length) % SETTINGS_CATS.length].id);
-        } else if (action === 'down') {
+          return;
+        }
+        if (action === 'rb') {
           setSettingsCat(SETTINGS_CATS[(curIdx + 1) % SETTINGS_CATS.length].id);
+          return;
+        }
+
+        if (settingsZone === 'cats') {
+          if (action === 'up') {
+            setSettingsCat(SETTINGS_CATS[(curIdx - 1 + SETTINGS_CATS.length) % SETTINGS_CATS.length].id);
+          } else if (action === 'down') {
+            setSettingsCat(SETTINGS_CATS[(curIdx + 1) % SETTINGS_CATS.length].id);
+          } else if (action === 'right' || action === 'confirm') {
+            if (settingsRows.length > 0) {
+              setSettingsZone('rows');
+              setSettingsRowIdx(0);
+            }
+          }
+          return;
+        }
+
+        // Inside right-hand settings rows
+        const row = settingsRows[settingsRowIdx];
+        if (!row) {
+          setSettingsZone('cats');
+          return;
+        }
+        if (action === 'up') {
+          if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+          setSettingsRowIdx((i) => Math.max(0, i - 1));
+        } else if (action === 'down') {
+          if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+          setSettingsRowIdx((i) => Math.min(settingsRows.length - 1, i + 1));
+        } else if (action === 'left') {
+          if (row.kind === 'segment') {
+            const oi = row.options.findIndex((o) => o.value === row.value);
+            if (oi > 0) row.onSelect(row.options[oi - 1].value);
+            else setSettingsZone('cats');
+          } else if (row.kind === 'slider') {
+            row.onChange(Math.max(row.min, row.value - row.step));
+          } else {
+            setSettingsZone('cats');
+          }
+        } else if (action === 'right') {
+          if (row.kind === 'segment') {
+            const oi = row.options.findIndex((o) => o.value === row.value);
+            if (oi >= 0 && oi < row.options.length - 1) row.onSelect(row.options[oi + 1].value);
+          } else if (row.kind === 'slider') {
+            row.onChange(Math.min(row.max, row.value + row.step));
+          }
+        } else if (action === 'confirm') {
+          if (row.kind === 'switch') {
+            row.onToggle(!row.value);
+          } else if (row.kind === 'segment') {
+            const oi = row.options.findIndex((o) => o.value === row.value);
+            row.onSelect(row.options[(oi + 1) % row.options.length].value);
+          } else if (row.kind === 'button') {
+            row.onPress();
+          } else if (row.kind === 'input') {
+            const el = document.getElementById(`setting-input-${row.id}`);
+            if (el instanceof HTMLInputElement) el.focus();
+          }
         }
       }
     },
     [
+      addFocusIdx,
       addOpen,
       appFocus,
       apps.length,
+      confirmFocusIdx,
       confirmModal,
       ctxMenu,
       goBack,
@@ -853,12 +1030,18 @@ export default function App() {
       openSettings,
       page,
       pairState,
+      renameFocusIdx,
       renameTarget,
       segue,
       selectedApp,
       settingsCat,
+      settingsRowIdx,
+      settingsRows,
+      settingsZone,
     ]
   );
+
+  navRef.current = handleNavAction;
 
   // Keyboard mapping mirrors gamepad exactly
   useEffect(() => {
@@ -868,7 +1051,8 @@ export default function App() {
       if (inInput) {
         if (e.key === 'Escape') {
           e.preventDefault();
-          goBack();
+          target.blur();
+          if (addOpen || renameTarget) goBack();
         }
         return;
       }
@@ -886,6 +1070,10 @@ export default function App() {
         Y: 'options',
         x: 'actionX',
         X: 'actionX',
+        q: 'lb',
+        Q: 'lb',
+        e: 'rb',
+        E: 'rb',
         m: 'menu',
         M: 'menu',
       };
@@ -897,11 +1085,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goBack, handleNavAction]);
-
-  const { connectedName } = useGamepad(handleNavAction, (kind) => {
-    setPrefs((prev) => (prev.glyph === kind ? prev : { ...prev, glyph: kind }));
-  });
+  }, [addOpen, goBack, handleNavAction, renameTarget]);
 
   const g = GLYPHS[prefs.glyph];
 
@@ -1053,14 +1237,16 @@ export default function App() {
                 {page === 'settings' && (
                   <SettingsView
                     activeCat={settingsCat}
-                    prefs={prefs}
-                    moonlightFound={moonlightFound}
-                    gamepadName={connectedName}
-                    onSelectCat={setSettingsCat}
-                    onUpdatePrefs={updatePrefs}
-                    onResetPrefs={() => {
-                      setPrefs(DEFAULT_PREFS);
-                      showToast('已恢复全部默认设置');
+                    focusZone={settingsZone}
+                    focusedRowIdx={settingsRowIdx}
+                    rows={settingsRows}
+                    onSelectCat={(cat) => {
+                      setSettingsCat(cat);
+                      setSettingsZone('cats');
+                    }}
+                    onFocusRow={(idx) => {
+                      setSettingsZone('rows');
+                      setSettingsRowIdx(idx);
                     }}
                   />
                 )}
@@ -1088,16 +1274,24 @@ export default function App() {
                 <span className="h"><span className="k">{g.y}</span>选项</span>
               </>
             )}
-            {page === 'settings' && (
+            {page === 'settings' && settingsZone === 'cats' && (
               <>
-                <span className="h"><span className="k">{g.a}</span>调整</span>
+                <span className="h"><span className="k">{g.a}</span>进入分类</span>
+                <span className="h"><span className="kp">LB / RB</span>切换分类</span>
                 <span className="h"><span className="k">{g.b}</span>返回并保存</span>
+              </>
+            )}
+            {page === 'settings' && settingsZone === 'rows' && (
+              <>
+                <span className="h"><span className="k">{g.a}</span>切换</span>
+                <span className="h"><span className="kp">← / →</span>调整</span>
+                <span className="h"><span className="k">{g.b}</span>返回分类</span>
               </>
             )}
           </div>
           <div className="hrow">
             {page === 'hosts' && (
-              <span className="h"><span className="kp">Menu</span>设置</span>
+              <span className="h"><span className="kp">Menu / RB</span>设置</span>
             )}
             {page === 'apps' && <span>右键 / 长按 · 手柄 {g.y}</span>}
             {page === 'settings' && <span>修改即时生效</span>}
@@ -1107,6 +1301,7 @@ export default function App() {
         {/* Modals & Overlays */}
         <AddPcModal
           open={addOpen}
+          focusIndex={addFocusIdx}
           onClose={() => setAddOpen(false)}
           onSubmit={handleAddHost}
         />
@@ -1122,6 +1317,7 @@ export default function App() {
         <RenamePcModal
           open={Boolean(renameTarget)}
           initialName={renameTarget?.name ?? ''}
+          focusIndex={renameFocusIdx}
           onClose={() => setRenameTarget(null)}
           onSave={(name) => {
             if (!renameTarget) return;
@@ -1146,6 +1342,7 @@ export default function App() {
           title={confirmModal?.title ?? ''}
           message={confirmModal?.message ?? ''}
           confirmLabel={confirmModal?.confirmLabel ?? '确定'}
+          focusIndex={confirmFocusIdx}
           onCancel={() => setConfirmModal(null)}
           onConfirm={() => confirmModal?.onConfirm()}
         />

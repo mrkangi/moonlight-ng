@@ -585,6 +585,7 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
         connect(session, &Session::stageStarting, this, &Server::onStreamStageStarting);
         connect(session, &Session::stageFailed, this, &Server::onStreamStageFailed);
         connect(session, &Session::connectionStarted, this, &Server::onStreamConnectionStarted);
+        connect(session, &Session::windowReady, this, &Server::onStreamWindowReady);
         connect(session, &Session::displayLaunchError, this, &Server::onStreamDisplayLaunchError);
         connect(session, &Session::quitStarting, this, &Server::onStreamQuitStarting);
         connect(session, &Session::sessionFinished, this, &Server::onStreamSessionFinished);
@@ -676,6 +677,11 @@ void Server::onStreamStageFailed(QString stage, int errorCode, QString failingPo
 void Server::onStreamConnectionStarted()
 {
     sendEvent("streamStarted", QJsonObject());
+}
+
+void Server::onStreamWindowReady()
+{
+    sendEvent("streamWindowReady", QJsonObject());
 }
 
 void Server::onStreamDisplayLaunchError(QString text)

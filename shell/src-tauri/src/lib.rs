@@ -14,6 +14,31 @@ use tauri::{AppHandle, Emitter, Manager, State, Window};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 
+#[cfg(target_os = "windows")]
+#[link(name = "user32")]
+extern "system" {
+    fn AllowSetForegroundWindow(dw_process_id: u32) -> i32;
+}
+
+fn allow_child_foreground(pid: u32) {
+    #[cfg(target_os = "windows")]
+    unsafe {
+        let _ = AllowSetForegroundWindow(pid);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = pid;
+}
+
+fn restore_shell_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        let _ = win.set_always_on_top(false);
+    }
+}
+
 type PendingMap = Arc<Mutex<HashMap<u64, Sender<Result<Value, String>>>>>;
 
 struct RpcProcess {
@@ -119,6 +144,8 @@ fn ensure_rpc_running(app: &AppHandle, state: &RpcState, custom_path: &str) -> R
         .spawn()
         .map_err(|e| format!("无法启动 Moonlight RPC 内核: {e}"))?;
 
+    allow_child_foreground(child.id());
+
     let stdin = child
         .stdin
         .take()
@@ -161,16 +188,13 @@ fn ensure_rpc_running(app: &AppHandle, state: &RpcState, custom_path: &str) -> R
                     }
                 }
             } else if let Some(ev) = parsed.get("event").and_then(|v| v.as_str()) {
-                // Manage shell window visibility seamlessly around fullscreen SDL streaming
-                if ev == "streamStarted" {
+                // Hide only once SDL window is fullscreen and focused on top
+                if ev == "streamWindowReady" {
                     if let Some(win) = app_handle.get_webview_window("main") {
                         let _ = win.hide();
                     }
-                } else if ev == "streamFinished" {
-                    if let Some(win) = app_handle.get_webview_window("main") {
-                        let _ = win.show();
-                        let _ = win.set_focus();
-                    }
+                } else if ev == "streamFinished" || ev == "streamFailed" || ev == "streamError" {
+                    restore_shell_window(&app_handle);
                 }
                 let _ = app_handle.emit("moonlight-rpc", &parsed);
             }
@@ -182,6 +206,7 @@ fn ensure_rpc_running(app: &AppHandle, state: &RpcState, custom_path: &str) -> R
                 let _ = sender.send(Err("Moonlight RPC 内核已退出".into()));
             }
         }
+        restore_shell_window(&app_handle);
         let _ = app_handle.emit(
             "moonlight-rpc",
             json!({ "event": "rpcDisconnected", "data": {} }),
@@ -232,6 +257,9 @@ fn rpc_call_blocking(
     {
         let mut guard = state.proc.lock().map_err(|_| "RPC 锁异常".to_string())?;
         if let Some(ref mut rp) = *guard {
+            if method == "startStream" {
+                allow_child_foreground(rp.child.id());
+            }
             if let Err(e) = rp.stdin.write_all(payload.as_bytes()).and_then(|_| rp.stdin.flush()) {
                 let _ = state.pending.lock().map(|mut m| m.remove(&id));
                 *guard = None;

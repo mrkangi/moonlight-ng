@@ -7,6 +7,17 @@
 #include "SDL_compat.h"
 #include "utils.h"
 
+#ifdef Q_OS_WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <SDL_syswm.h>
+#endif
+
 #ifdef HAVE_FFMPEG
 #include "video/ffmpeg.h"
 #endif
@@ -1944,8 +1955,13 @@ void Session::exec()
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
 
-    // We always want a resizable window with High DPI enabled
+    // We always want a resizable window with High DPI enabled.
+    // In headless RPC mode, create the window hidden so it never flashes
+    // a blank windowed frame before entering fullscreen and taking focus.
     Uint32 defaultWindowFlags = SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_RESIZABLE;
+    if (m_QtWindow == nullptr) {
+        defaultWindowFlags |= SDL_WINDOW_HIDDEN;
+    }
 
     // If we're starting in windowed mode and the Moonlight GUI is maximized or
     // minimized, match that with the streaming window.
@@ -2034,6 +2050,26 @@ void Session::exec()
     // Enter full screen if requested
     if (m_IsFullScreen) {
         SDL_SetWindowFullscreen(m_Window, m_FullScreenFlag);
+    }
+
+    if (m_QtWindow == nullptr) {
+        SDL_ShowWindow(m_Window);
+        SDL_RaiseWindow(m_Window);
+        SDL_SetWindowInputFocus(m_Window);
+#ifdef Q_OS_WIN32
+        SDL_SysWMinfo wmInfo;
+        SDL_VERSION(&wmInfo.version);
+        if (SDL_GetWindowWMInfo(m_Window, &wmInfo)) {
+            HWND hwnd = wmInfo.info.win.window;
+            if (hwnd != nullptr) {
+                ShowWindow(hwnd, m_IsFullScreen ? SW_SHOW : SW_SHOWNORMAL);
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+        }
+#endif
+        SDL_PumpEvents();
+        emit windowReady();
     }
 
     bool needsFirstEnterCapture = false;

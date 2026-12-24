@@ -883,7 +883,8 @@ button:focus-visible, input:focus-visible {
   color: var(--ink-3);
 }
 
-.text-input:focus {
+.text-input:focus,
+.text-input.focused {
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 3px var(--surface-hover);
 }
