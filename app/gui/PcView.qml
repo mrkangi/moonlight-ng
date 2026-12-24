@@ -1,6 +1,7 @@
-import QtQuick 2.9
-import QtQuick.Controls 2.2
-import QtQuick.Layouts 1.3
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Effects
 
 import ComputerModel 1.0
 import ComputerManager 1.0
@@ -76,6 +77,40 @@ Item {
         }
     }
 
+    // Soft ambient status glow inspired by PS5 atmospheric lighting
+    Rectangle {
+        id: ambientGlowSrc
+        width: 620
+        height: 360
+        radius: 180
+        x: 340
+        y: -110
+        z: -5
+        visible: false
+        layer.enabled: true
+        color: {
+            if (!hostRail.currentItem || hostRail.currentItem.hostUnknown) return "#334155"
+            if (!hostRail.currentItem.hostOnline) return "#334155"
+            return hostRail.currentItem.hostPaired ? "#254E6B" : "#5A4424"
+        }
+        Behavior on color {
+            ColorAnimation { duration: 400 }
+        }
+    }
+
+    MultiEffect {
+        anchors.fill: ambientGlowSrc
+        z: -4
+        source: ambientGlowSrc
+        blurEnabled: true
+        blur: 1.0
+        blurMax: 64
+        blurMultiplier: 1.5
+        opacity: 0.28
+        autoPaddingEnabled: true
+        visible: hostRail.count > 0
+    }
+
     // Whisper-subtle oversized monitor watermark (PS5 atmospheric depth)
     Image {
         anchors.right: parent.right
@@ -140,6 +175,7 @@ Item {
         focus: true
         activeFocusOnTab: true
         boundsBehavior: Flickable.StopAtBounds
+        cacheBuffer: 400
         model: computerModel
 
         onCountChanged: {
@@ -232,16 +268,38 @@ Item {
                     visible: hostDelegate.isFocused && hostRail.activeFocus
                 }
 
+                // Soft diffused elevation shadow behind tile
                 Rectangle {
+                    id: tileBase
                     anchors.fill: parent
                     radius: 26
-                    opacity: model.online ? 1.0 : 0.65
-                    border.width: 1
-                    border.color: "#1AFFFFFF"
+                    visible: false
+                    layer.enabled: true
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: model.online ? (model.paired ? "#27323E" : "#322F3C") : "#23252C" }
                         GradientStop { position: 1.0; color: model.online ? (model.paired ? "#141A22" : "#17161E") : "#121317" }
                     }
+                }
+
+                MultiEffect {
+                    anchors.fill: tileBase
+                    source: tileBase
+                    autoPaddingEnabled: true
+                    shadowEnabled: true
+                    shadowColor: hostDelegate.isFocused ? "#CC000000" : "#80000000"
+                    shadowBlur: hostDelegate.isFocused ? 1.0 : 0.6
+                    shadowVerticalOffset: hostDelegate.isFocused ? 14 : 8
+                    shadowHorizontalOffset: 0
+                    blurMax: 36
+                    opacity: model.online ? 1.0 : 0.65
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 26
+                    color: "transparent"
+                    border.width: 1
+                    border.color: hostDelegate.isFocused ? "#33FFFFFF" : "#1AFFFFFF"
 
                     // Minimal top-right 8px status dot (NO giant warning icon over the monitor!)
                     Rectangle {
@@ -266,7 +324,7 @@ Item {
                         width: 46
                         height: 46
                         visible: !model.statusUnknown
-                        opacity: 0.92
+                        opacity: model.online ? 0.92 : 0.62
                     }
 
                     BusyIndicator {
@@ -541,13 +599,33 @@ Item {
                 spacing: 14
                 Repeater {
                     model: 4
-                    Rectangle {
+                    Item {
                         width: 68
                         height: 82
-                        radius: 16
-                        color: "#1B1F29"
-                        border.width: 1
-                        border.color: "#18FFFFFF"
+
+                        Rectangle {
+                            id: pinBoxSrc
+                            anchors.fill: parent
+                            radius: 16
+                            color: "#1B1F29"
+                            border.width: 1
+                            border.color: "#1EFFFFFF"
+                            visible: false
+                            layer.enabled: true
+                        }
+
+                        MultiEffect {
+                            anchors.fill: pinBoxSrc
+                            source: pinBoxSrc
+                            autoPaddingEnabled: true
+                            shadowEnabled: true
+                            shadowColor: "#80000000"
+                            shadowBlur: 0.65
+                            shadowVerticalOffset: 8
+                            shadowHorizontalOffset: 0
+                            blurMax: 24
+                        }
+
                         Text {
                             anchors.centerIn: parent
                             text: pairDialog.pin.length > index ? pairDialog.pin.charAt(index) : "0"

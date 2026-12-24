@@ -1,5 +1,6 @@
-import QtQuick 2.9
-import QtQuick.Controls 2.2
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Effects
 
 AbstractButton {
     id: control
@@ -36,6 +37,29 @@ AbstractButton {
     }
 
     background: Item {
+        // Subtle GPU elevation shadow for focused solid primary CTA
+        Rectangle {
+            id: solidShadowSrc
+            anchors.fill: parent
+            radius: control.pillHeight / 2
+            color: "#000000"
+            visible: false
+            layer.enabled: control.enabled && !control.down && control.variant === "solid" && control.showFocusRing
+        }
+
+        MultiEffect {
+            anchors.fill: solidShadowSrc
+            source: solidShadowSrc
+            autoPaddingEnabled: true
+            shadowEnabled: true
+            shadowColor: "#99000000"
+            shadowBlur: 0.85
+            shadowVerticalOffset: 10
+            shadowHorizontalOffset: 0
+            blurMax: 28
+            visible: control.enabled && !control.down && control.variant === "solid" && control.showFocusRing
+        }
+
         // Separated PS5 / tvOS white focus ring (2px gap + 2px crisp white border)
         Rectangle {
             anchors.fill: parent
@@ -54,6 +78,9 @@ AbstractButton {
             opacity: control.enabled ? (control.down ? 0.88 : 1.0) : 0.42
             border.width: control.variant === "glass" ? 1 : 0
             border.color: "#18FFFFFF"
+            Behavior on color {
+                ColorAnimation { duration: 140 }
+            }
         }
     }
 
