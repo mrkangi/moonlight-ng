@@ -83,7 +83,7 @@ void Server::start()
     m_StdinReader->start();
 
     QJsonObject readyPayload;
-    readyPayload["version"] = QStringLiteral(VERSION_STR);
+    readyPayload["version"] = QString(VERSION_STR);
     sendEvent("ready", readyPayload);
 
     QJsonArray snapshot;
