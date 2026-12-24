@@ -1,23 +1,29 @@
-import QtQuick 2.0
+import QtQuick 2.9
 import QtQuick.Controls 2.2
 import QtQuick.Layouts 1.3
 
 ToolButton {
+    id: btn
     property string iconSource
 
     activeFocusOnTab: true
+    implicitWidth: 38
+    implicitHeight: 38
+    Layout.preferredWidth: 38
+    Layout.preferredHeight: 38
+    hoverEnabled: true
 
     icon.source: iconSource
-    // Size the icon from the button's height rather than its background.
-    // Material's background spans the full button width when the content
-    // isn't square, so binding the icon to it feeds the button's width back
-    // into its own implicit width and the toolbar layout grows without bound.
-    icon.width: height / 2
-    icon.height: height / 2
+    icon.width: 18
+    icon.height: 18
+    icon.color: (activeFocus || hovered) ? "#F5F6F8" : "#A0A8B8"
 
-    // This determines the size of the Material highlight. We increase it
-    // from the default because we use larger than normal icons for TV readability.
-    Layout.preferredHeight: parent.height
+    background: Rectangle {
+        radius: height / 2
+        color: btn.down ? "#2B313E" : ((btn.hovered || btn.activeFocus) ? "#1F242F" : "transparent")
+        border.width: btn.activeFocus ? 2 : 0
+        border.color: "#FFFFFF"
+    }
 
     function activate() {
         if (visible && enabled) {

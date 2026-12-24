@@ -201,23 +201,27 @@ Item {
         sourceComponent: Item {}
     }
 
-    Row {
+    Column {
         anchors.centerIn: parent
-        spacing: 5
+        spacing: 18
 
         BusyIndicator {
             id: stageSpinner
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 42
+            height: 42
             running: visible
             visible: false
         }
 
         Label {
             id: stageLabel
-            height: stageSpinner.height
+            anchors.horizontalCenter: parent.horizontalCenter
             text: stageText
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-
+            color: "#F5F6F8"
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
         }
     }
@@ -225,11 +229,11 @@ Item {
     Label {
         id: hintText
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 50
+        anchors.bottomMargin: 48
         anchors.horizontalCenter: parent.horizontalCenter
-        font.pointSize: 18
-        verticalAlignment: Text.AlignVCenter
-
+        color: "#768092"
+        font.pixelSize: 13.5
+        horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
     }
 }

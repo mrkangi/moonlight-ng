@@ -94,17 +94,36 @@ Flickable {
     }
 
     Column {
-        padding: 10
+        padding: 16
+        leftPadding: 48
+        rightPadding: 12
+        topPadding: 12
+        bottomPadding: 32
         id: settingsColumn1
         width: settingsPage.width / 2
-        spacing: 15
+        spacing: 20
 
         GroupBox {
             id: basicSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Basic Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Basic Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -872,9 +891,24 @@ Flickable {
 
             id: audioSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Audio Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Audio Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -965,9 +999,24 @@ Flickable {
         GroupBox {
             id: hostSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Host Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Host Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -1005,9 +1054,24 @@ Flickable {
         GroupBox {
             id: uiSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("UI Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("UI Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -1309,14 +1373,29 @@ Flickable {
         anchors.left: settingsColumn1.right
         id: settingsColumn2
         width: settingsPage.width / 2
-        spacing: 15
+        spacing: 20
 
         GroupBox {
             id: inputSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Input Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Input Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -1466,9 +1545,24 @@ Flickable {
         GroupBox {
             id: gamepadSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Gamepad Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Gamepad Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent
@@ -1541,9 +1635,24 @@ Flickable {
         GroupBox {
             id: advancedSettingsGroupBox
             width: (parent.width - (parent.leftPadding + parent.rightPadding))
-            padding: 12
-            title: "<font color=\"skyblue\">" + qsTr("Advanced Settings") + "</font>"
-            font.pointSize: 12
+            padding: 20
+            topPadding: 44
+            title: qsTr("Advanced Settings")
+            font.pixelSize: 13
+            label: Text {
+                x: 20
+                y: 16
+                text: parent.title
+                color: "#8E97A8"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+            }
+            background: Rectangle {
+                radius: 18
+                color: "#14171F"
+                border.width: 1
+                border.color: "#12FFFFFF"
+            }
 
             Column {
                 anchors.fill: parent

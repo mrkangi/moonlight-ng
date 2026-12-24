@@ -58,22 +58,26 @@ Item {
         ComputerManager.quitAppCompleted.disconnect(quitAppCompleted)
     }
 
-    Row {
+    Column {
         anchors.centerIn: parent
-        spacing: 5
+        spacing: 18
 
         BusyIndicator {
             id: stageSpinner
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: 42
+            height: 42
             running: visible
         }
 
         Label {
             id: stageLabel
-            height: stageSpinner.height
+            anchors.horizontalCenter: parent.horizontalCenter
             text: stageText
-            font.pointSize: 20
-            verticalAlignment: Text.AlignVCenter
-
+            color: "#F5F6F8"
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
         }
     }
