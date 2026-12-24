@@ -56,6 +56,7 @@
 #include "cli/quitstream.h"
 #include "cli/startstream.h"
 #include "cli/pair.h"
+#include "cli/rpcserver.h"
 #include "cli/commandlineparser.h"
 #include "path.h"
 #include "utils.h"
@@ -862,6 +863,7 @@ int main(int argc, char *argv[])
     GlobalCommandLineParser::ParseResult commandLineParserResult = parser.parse(app.arguments());
     switch (commandLineParserResult) {
     case GlobalCommandLineParser::ListRequested:
+    case GlobalCommandLineParser::RpcRequested:
         // Don't log to the console since it will jumble the command output
         s_SuppressVerboseOutput = true;
         break;
@@ -1080,6 +1082,15 @@ int main(int argc, char *argv[])
             auto computerManager = new ComputerManager(StreamingPreferences::get());
             computerManager->setParent(&app);
             launcher->execute(computerManager);
+            hasGUI = false;
+            break;
+        }
+    case GlobalCommandLineParser::RpcRequested:
+        {
+            auto computerManager = new ComputerManager(StreamingPreferences::get());
+            computerManager->setParent(&app);
+            auto rpcServer = new CliRpc::Server(computerManager, &app);
+            rpcServer->start();
             hasGUI = false;
             break;
         }

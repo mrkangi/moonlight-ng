@@ -1381,7 +1381,6 @@ void Session::getWindowDimensions(int desiredWidth, int desiredHeight, bool only
     // Create our window on the same display that Qt's UI
     // was being displayed on.
     else {
-        Q_ASSERT(m_QtWindow != nullptr);
         if (m_QtWindow != nullptr) {
             QScreen* screen = m_QtWindow->screen();
             if (screen != nullptr) {

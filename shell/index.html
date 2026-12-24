@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Moonlight NG</title>
+    <script>
+      (function () {
+        var qs = new URLSearchParams(location.search);
+        var t = qs.get('theme');
+        if (t === 'light' || t === 'dark') {
+          document.documentElement.setAttribute('data-theme', t);
+          return;
+        }
+        try {
+          var raw = localStorage.getItem('moonlight-shell-state-v1');
+          if (raw) {
+            var s = JSON.parse(raw);
+            if (s && s.prefs && (s.prefs.theme === 'light' || s.prefs.theme === 'dark')) {
+              document.documentElement.setAttribute('data-theme', s.prefs.theme);
+            }
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

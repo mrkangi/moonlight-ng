@@ -15,6 +15,7 @@ public:
         QuitRequested,
         PairRequested,
         ListRequested,
+        RpcRequested,
     };
 
     GlobalCommandLineParser();

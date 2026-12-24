@@ -172,6 +172,7 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
         "  quit            Quit the currently running app\n"
         "  stream          Start streaming an app\n"
         "  pair            Pair a new host\n"
+        "  rpc             Run headless JSON-RPC server over stdio\n"
         "\n"
         "See 'moonlight <action> --help' for help of specific action."
     );
@@ -203,6 +204,8 @@ GlobalCommandLineParser::ParseResult GlobalCommandLineParser::parse(const QStrin
                 return PairRequested;
             } else if (action == "list") {
                 return ListRequested;
+            } else if (action == "rpc") {
+                return RpcRequested;
             }
         }
 
