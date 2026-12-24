@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, motion } from 'motion/react';
-import { ChevronLeft, Lock, Monitor, MoreHorizontal, Plus } from 'lucide-react';
+import { ChevronLeft, Lock, Monitor, MoreHorizontal, Plus, Settings } from 'lucide-react';
 import {
   AddPcModal,
   ConfirmModal,
@@ -45,8 +45,8 @@ import {
   type StreamPrefs,
 } from './lib/types';
 import { useGamepad, type PadAction } from './lib/useGamepad';
-import { AppsView } from './views/AppsView';
-import { HostsView } from './views/HostsView';
+import { AppsView, type AppFocusZone } from './views/AppsView';
+import { HostsView, type HostFocusZone } from './views/HostsView';
 import { SETTINGS_CATS, SettingsView, buildSettingsRows } from './views/SettingsView';
 
 function useClock(): string {
@@ -98,7 +98,7 @@ export default function App() {
   const [direction, setDirection] = useState(1);
 
   const [hostIdx, setHostIdx] = useState(0);
-  const [hostFocus, setHostFocus] = useState<'rail' | 'cta' | 'options'>('rail');
+  const [hostFocus, setHostFocus] = useState<HostFocusZone>('rail');
   const [activeHostId, setActiveHostId] = useState<string | null>(() =>
     boot.page === 'apps' ? DEMO_HOSTS[0].id : null
   );
@@ -109,7 +109,7 @@ export default function App() {
   const [appsLoading, setAppsLoading] = useState(false);
   const [appsError, setAppsError] = useState<string | null>(null);
   const [appIdx, setAppIdx] = useState(0);
-  const [appFocus, setAppFocus] = useState<'rail' | 'cta' | 'quit' | 'options'>('rail');
+  const [appFocus, setAppFocus] = useState<AppFocusZone>('rail');
 
   const [settingsCat, setSettingsCat] = useState<SettingsCatId>(boot.cat ?? 'basic');
   const [settingsZone, setSettingsZone] = useState<'cats' | 'rows'>('cats');
@@ -388,6 +388,16 @@ export default function App() {
   useEffect(() => {
     setSettingsRowIdx(0);
   }, [settingsCat]);
+
+  // Keep host cursor in bounds when hosts change (mDNS discovery / deletion)
+  useEffect(() => {
+    if (hosts.length === 0) {
+      setHostIdx(0);
+      setHostFocus((prev) => (prev === 'rail' || prev === 'options' ? 'cta' : prev));
+    } else if (hostIdx >= hosts.length) {
+      setHostIdx(hosts.length - 1);
+    }
+  }, [hosts.length, hostIdx]);
 
   // Always default destructive confirm dialog focus to Cancel (index 0)
   useEffect(() => {
@@ -868,73 +878,104 @@ export default function App() {
         }
         return;
       }
-      if (action === 'menu') {
-        if (page === 'settings') {
-          setDirection(-1);
-          setPage('hosts');
-        } else {
-          openSettings();
-        }
-        return;
-      }
-
       if (page === 'hosts') {
-        if (action === 'rb') {
-          openSettings();
+        const selectedHost = hosts.length > 0 ? hosts[Math.min(hostIdx, hosts.length - 1)] : null;
+        const getHostAnchor = () => {
+          const el = document.getElementById(`host-tile-${Math.min(hostIdx, Math.max(0, hosts.length - 1))}`);
+          if (el) {
+            const r = el.getBoundingClientRect();
+            return { x: r.right + 16, y: r.top };
+          }
+          return { x: 230, y: 112 };
+        };
+
+        // Menu or Y always opens the context menu for the currently focused host
+        if ((action === 'options' || action === 'menu') && selectedHost) {
+          if (hostFocus !== 'topAdd' && hostFocus !== 'topSettings') {
+            openHostOptions(selectedHost, getHostAnchor());
+          }
           return;
         }
-        const total = hosts.length + 1;
-        const selectedHost = hostIdx < hosts.length ? hosts[hostIdx] : null;
-        if (hostFocus === 'rail') {
+
+        if (hostFocus === 'topAdd') {
+          if (action === 'right') setHostFocus('topSettings');
+          else if (action === 'down') setHostFocus(hosts.length > 0 ? 'rail' : 'cta');
+          else if (action === 'confirm') setAddOpen(true);
+        } else if (hostFocus === 'topSettings') {
+          if (action === 'left') setHostFocus('topAdd');
+          else if (action === 'down') setHostFocus(hosts.length > 0 ? 'rail' : 'cta');
+          else if (action === 'confirm') openSettings();
+        } else if (hostFocus === 'rail') {
+          if (hosts.length === 0) {
+            if (action === 'up') setHostFocus('topAdd');
+            else setHostFocus('cta');
+            return;
+          }
           if (action === 'left') setHostIdx((i) => Math.max(0, i - 1));
-          if (action === 'right') setHostIdx((i) => Math.min(total - 1, i + 1));
-          if (action === 'down') setHostFocus('cta');
-          if (action === 'confirm') {
-            if (selectedHost) void handleEnterHost(selectedHost);
-            else setAddOpen(true);
-          }
-          if (action === 'options' && selectedHost) {
-            openHostOptions(selectedHost, { x: 230, y: 112 });
-          }
+          else if (action === 'right') setHostIdx((i) => Math.min(hosts.length - 1, i + 1));
+          else if (action === 'up') setHostFocus('topAdd');
+          else if (action === 'down') setHostFocus('cta');
+          else if (action === 'confirm' && selectedHost) void handleEnterHost(selectedHost);
         } else {
-          if (action === 'up') setHostFocus('rail');
-          if (action === 'right' && selectedHost && hostFocus === 'cta') setHostFocus('options');
-          if (action === 'left' && hostFocus === 'options') setHostFocus('cta');
-          if (action === 'confirm') {
+          if (action === 'up') setHostFocus(hosts.length > 0 ? 'rail' : 'topAdd');
+          else if (action === 'right' && selectedHost && hostFocus === 'cta') setHostFocus('options');
+          else if (action === 'left' && hostFocus === 'options') setHostFocus('cta');
+          else if (action === 'confirm') {
             if (!selectedHost) setAddOpen(true);
             else if (hostFocus === 'cta') void handleEnterHost(selectedHost);
-            else openHostOptions(selectedHost, { x: 230, y: 112 });
+            else openHostOptions(selectedHost, getHostAnchor());
           }
         }
         return;
       }
 
       if (page === 'apps') {
-        if (appFocus === 'rail') {
+        const getAppAnchor = () => {
+          const el = document.getElementById(`app-slot-${appIdx}`);
+          if (el) {
+            const r = el.getBoundingClientRect();
+            return { x: r.right + 16, y: r.top };
+          }
+          return { x: 280, y: 124 };
+        };
+
+        // Menu or Y opens context menu for the currently focused app
+        if ((action === 'options' || action === 'menu') && selectedApp) {
+          if (appFocus !== 'topBack' && appFocus !== 'topOptions') {
+            openAppOptions(selectedApp, getAppAnchor());
+          }
+          return;
+        }
+
+        if (appFocus === 'topBack') {
+          if (action === 'right' && selectedApp) setAppFocus('topOptions');
+          else if (action === 'down' && apps.length > 0) setAppFocus('rail');
+          else if (action === 'confirm') goBack();
+        } else if (appFocus === 'topOptions') {
+          if (action === 'left') setAppFocus('topBack');
+          else if (action === 'down' && apps.length > 0) setAppFocus('rail');
+          else if (action === 'confirm' && selectedApp) {
+            openAppOptions(selectedApp, { x: window.innerWidth - 310, y: 74 });
+          }
+        } else if (appFocus === 'rail') {
           if (action === 'left') setAppIdx((i) => Math.max(0, i - 1));
-          if (action === 'right') setAppIdx((i) => Math.min(apps.length - 1, i + 1));
-          if (action === 'down' && selectedApp) setAppFocus('cta');
-          if (action === 'confirm' && selectedApp) void handleLaunchApp(selectedApp);
-          if (action === 'options' && selectedApp) {
-            openAppOptions(selectedApp, { x: 280, y: 124 });
-          }
-          if (action === 'actionX' && selectedApp?.running) {
-            handleQuitApp(selectedApp);
-          }
+          else if (action === 'right') setAppIdx((i) => Math.min(apps.length - 1, i + 1));
+          else if (action === 'up') setAppFocus('topBack');
+          else if (action === 'down' && selectedApp) setAppFocus('cta');
+          else if (action === 'confirm' && selectedApp) void handleLaunchApp(selectedApp);
+          else if (action === 'actionX' && selectedApp?.running) handleQuitApp(selectedApp);
         } else {
           if (action === 'up') setAppFocus('rail');
-          if (action === 'right') {
+          else if (action === 'right') {
             if (appFocus === 'cta') setAppFocus(selectedApp?.running ? 'quit' : 'options');
             else if (appFocus === 'quit') setAppFocus('options');
-          }
-          if (action === 'left') {
+          } else if (action === 'left') {
             if (appFocus === 'options') setAppFocus(selectedApp?.running ? 'quit' : 'cta');
             else if (appFocus === 'quit') setAppFocus('cta');
-          }
-          if (action === 'confirm' && selectedApp) {
+          } else if (action === 'confirm' && selectedApp) {
             if (appFocus === 'cta') void handleLaunchApp(selectedApp);
             else if (appFocus === 'quit') handleQuitApp(selectedApp);
-            else openAppOptions(selectedApp, { x: 280, y: 124 });
+            else openAppOptions(selectedApp, getAppAnchor());
           }
         }
         return;
@@ -1013,6 +1054,7 @@ export default function App() {
       addFocusIdx,
       addOpen,
       appFocus,
+      appIdx,
       apps.length,
       confirmFocusIdx,
       confirmModal,
@@ -1121,25 +1163,20 @@ export default function App() {
         <header className="topbar" data-tauri-drag-region>
           <div className="tb-left">
             {page === 'hosts' ? (
-              <>
-                <button
-                  type="button"
-                  className="nav-link active"
-                  onClick={() => setPage('hosts')}
-                >
-                  主机
-                </button>
-                <button
-                  type="button"
-                  className="nav-link"
-                  onClick={openSettings}
-                >
-                  设置
-                </button>
-              </>
+              <button
+                type="button"
+                className="nav-link active"
+                onClick={() => setPage('hosts')}
+              >
+                串流
+              </button>
             ) : (
               <>
-                <button type="button" className="back-btn" onClick={goBack}>
+                <button
+                  type="button"
+                  className={`back-btn ${page === 'apps' && appFocus === 'topBack' ? 'focused' : ''}`}
+                  onClick={goBack}
+                >
                   <ChevronLeft size={16} strokeWidth={2.4} />
                   <span>返回</span>
                 </button>
@@ -1160,11 +1197,23 @@ export default function App() {
                 )}
                 <button
                   type="button"
-                  className="icon-btn"
+                  className={`icon-btn ${hostFocus === 'topAdd' ? 'focused' : ''}`}
                   aria-label="添加主机"
+                  title="添加主机"
+                  onMouseEnter={() => setHostFocus('topAdd')}
                   onClick={() => setAddOpen(true)}
                 >
                   <Plus size={18} strokeWidth={2} />
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn ${hostFocus === 'topSettings' ? 'focused' : ''}`}
+                  aria-label="设置"
+                  title="设置"
+                  onMouseEnter={() => setHostFocus('topSettings')}
+                  onClick={openSettings}
+                >
+                  <Settings size={18} strokeWidth={1.9} />
                 </button>
                 <span>{clock}</span>
               </>
@@ -1173,8 +1222,9 @@ export default function App() {
               <>
                 <button
                   type="button"
-                  className="icon-btn"
+                  className={`icon-btn ${appFocus === 'topOptions' ? 'focused' : ''}`}
                   aria-label="应用选项"
+                  onMouseEnter={() => setAppFocus('topOptions')}
                   onClick={() => {
                     if (selectedApp) openAppOptions(selectedApp, { x: window.innerWidth - 310, y: 74 });
                   }}
@@ -1208,6 +1258,7 @@ export default function App() {
                     hosts={hosts}
                     selectedIndex={hostIdx}
                     focusZone={hostFocus}
+                    autoDiscover={prefs.enableMdns}
                     onSelectIndex={(idx) => {
                       setHostIdx(idx);
                       setHostFocus('rail');
@@ -1258,20 +1309,45 @@ export default function App() {
         {/* Fixed 40px Hint Bar */}
         <footer className="hintbar">
           <div className="hrow">
-            {page === 'hosts' && (
+            {page === 'hosts' && hostFocus === 'topAdd' && (
+              <span className="h"><span className="k">{g.a}</span>添加主机</span>
+            )}
+            {page === 'hosts' && hostFocus === 'topSettings' && (
+              <span className="h"><span className="k">{g.a}</span>打开设置</span>
+            )}
+            {page === 'hosts' && hostFocus !== 'topAdd' && hostFocus !== 'topSettings' && (
               <>
-                <span className="h"><span className="k">{g.a}</span>进入</span>
-                <span className="h"><span className="k">{g.y}</span>选项</span>
+                <span className="h">
+                  <span className="k">{g.a}</span>
+                  {hosts.length === 0 ? '手动添加' : '进入'}
+                </span>
+                {hosts.length > 0 && (
+                  <span className="h">
+                    <span className="k">{g.y}</span>
+                    <span className="kp">Menu</span>
+                    选项
+                  </span>
+                )}
               </>
             )}
-            {page === 'apps' && (
+            {page === 'apps' && appFocus === 'topBack' && (
+              <span className="h"><span className="k">{g.a}</span>返回主机</span>
+            )}
+            {page === 'apps' && appFocus === 'topOptions' && (
+              <span className="h"><span className="k">{g.a}</span>应用选项</span>
+            )}
+            {page === 'apps' && appFocus !== 'topBack' && appFocus !== 'topOptions' && (
               <>
                 <span className="h">
                   <span className="k">{g.a}</span>
                   {selectedApp?.running ? '继续游戏' : '启动游戏'}
                 </span>
                 <span className="h"><span className="k">{g.b}</span>返回主机</span>
-                <span className="h"><span className="k">{g.y}</span>选项</span>
+                <span className="h">
+                  <span className="k">{g.y}</span>
+                  <span className="kp">Menu</span>
+                  选项
+                </span>
               </>
             )}
             {page === 'settings' && settingsZone === 'cats' && (
@@ -1290,10 +1366,18 @@ export default function App() {
             )}
           </div>
           <div className="hrow">
-            {page === 'hosts' && (
-              <span className="h"><span className="kp">Menu / RB</span>设置</span>
+            {page === 'hosts' && (hostFocus === 'topAdd' || hostFocus === 'topSettings') && (
+              <span>← / → 切换 · ↓ 返回列表</span>
             )}
-            {page === 'apps' && <span>右键 / 长按 · 手柄 {g.y}</span>}
+            {page === 'hosts' && hostFocus !== 'topAdd' && hostFocus !== 'topSettings' && (
+              <span>↑ 添加 · 设置</span>
+            )}
+            {page === 'apps' && (appFocus === 'topBack' || appFocus === 'topOptions') && (
+              <span>← / → 切换 · ↓ 返回列表</span>
+            )}
+            {page === 'apps' && appFocus !== 'topBack' && appFocus !== 'topOptions' && (
+              <span>↑ 返回 · 选项</span>
+            )}
             {page === 'settings' && <span>修改即时生效</span>}
           </div>
         </footer>

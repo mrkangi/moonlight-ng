@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { AppRecord, StreamPrefs } from '../lib/types';
 import { EASE_OUT, SPRING_FOCUS } from '../lib/motion';
 
+export type AppFocusZone = 'topBack' | 'topOptions' | 'rail' | 'cta' | 'quit' | 'options';
+
 export function AppsView({
   apps,
   prefs,
@@ -18,7 +20,7 @@ export function AppsView({
   apps: AppRecord[];
   prefs: StreamPrefs;
   selectedIndex: number;
-  focusZone: 'rail' | 'cta' | 'quit' | 'options';
+  focusZone: AppFocusZone;
   loading: boolean;
   error: string | null;
   onSelectIndex: (idx: number) => void;
@@ -82,6 +84,7 @@ export function AppsView({
             return (
               <div
                 key={app.id}
+                id={`app-slot-${idx}`}
                 ref={(el) => {
                   slotRefs.current[idx] = el;
                 }}
