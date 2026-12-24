@@ -1,5 +1,7 @@
 #pragma once
 
+#include "backend/nvapp.h"
+
 #include <QMutex>
 #include <QObject>
 #include <QThread>
@@ -12,7 +14,6 @@
 class ComputerManager;
 class BoxArtManager;
 class NvComputer;
-class NvApp;
 class Session;
 
 namespace CliRpc
