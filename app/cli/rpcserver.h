@@ -15,6 +15,7 @@ class ComputerManager;
 class BoxArtManager;
 class NvComputer;
 class Session;
+class StreamingPreferences;
 
 namespace CliRpc
 {
@@ -75,9 +76,11 @@ private:
     QJsonObject serializeApp(const QSharedPointer<NvComputer>& computer, NvApp& app, bool fetchBoxArt);
     QJsonObject serializePrefs() const;
     void applyPrefsPatch(const QJsonObject& patch);
-    QJsonObject buildSettingsSchema() const;
-    QJsonObject applySettingItem(const QString& key, const QJsonValue& value);
-    QJsonObject handleSettingAction(const QString& actionId);
+    QJsonObject buildSettingsSchema(const QString& hostId = QString()) const;
+    QJsonObject applySettingItem(const QString& key, const QJsonValue& value, const QString& hostId = QString());
+    QJsonObject resetSettingItem(const QString& key, const QString& hostId);
+    QJsonObject clearHostSettings(const QString& hostId);
+    QJsonObject handleSettingAction(const QString& actionId, const QString& hostId = QString());
     QString readBoxArtDataUrl(const QUrl& url) const;
     QSharedPointer<NvComputer> findComputer(const QString& uuid) const;
 

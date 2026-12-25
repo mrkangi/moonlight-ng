@@ -196,6 +196,7 @@
               "label": "自动发现局域网主机 (mDNS)",
               "desc": "自动扫描同一局域网内开启 Sunshine / GFE 的设备",
               "value": true,
+              "scope": "global",
               "restartRequired": true
             },
             {
@@ -237,6 +238,7 @@
               "type": "select",
               "label": "启动器显示模式",
               "value": "fullscreen",
+              "scope": "global",
               "presentation": "segment",
               "options": [
                 { "value": "fullscreen", "label": "全屏" },
@@ -250,6 +252,7 @@
               "label": "传统 Qt 界面窗口模式",
               "desc": "仅影响直接启动 Moonlight Qt GUI 时的窗口状态",
               "value": "windowed",
+              "scope": "global",
               "presentation": "segment",
               "options": [
                 { "value": "windowed", "label": "窗口" },
@@ -263,6 +266,7 @@
               "label": "内核语言",
               "desc": "影响 Moonlight 内核提示与错误文案",
               "value": "auto",
+              "scope": "global",
               "presentation": "sheet",
               "options": [
                 { "value": "auto", "label": "跟随系统 (Auto)" },
@@ -311,6 +315,7 @@
               "type": "toggle",
               "label": "显示连接状态警告",
               "desc": "在丢包或码率受限时显示提示",
+              "scope": "global",
               "value": true
             },
             {
@@ -318,12 +323,14 @@
               "type": "toggle",
               "label": "显示配置警告",
               "desc": "当编解码器或 HDR 等选项不匹配时提醒",
+              "scope": "global",
               "value": true
             },
             {
               "key": "ui.richPresence",
               "type": "toggle",
               "label": "Discord 状态同步 (Rich Presence)",
+              "scope": "global",
               "value": true
             }
           ]
@@ -401,6 +408,7 @@
               "key": "status.gamepad",
               "type": "status",
               "label": "当前手柄状态",
+              "scope": "global",
               "tone": "muted",
               "valueText": "未检测到手柄（可用键盘操作）"
             },
@@ -536,6 +544,7 @@
               "label": "Moonlight 内核路径",
               "desc": "留空则自动使用同目录下的 Moonlight.exe",
               "value": "",
+              "scope": "global",
               "placeholder": "自动检测 Moonlight.exe",
               "restartRequired": true
             }
@@ -550,6 +559,7 @@
               "type": "action",
               "label": "恢复全部默认设置",
               "desc": "重置所有串流与交互参数，保留已配对主机列表",
+              "scope": "global",
               "buttonLabel": "恢复默认",
               "actionId": "resetDefaults",
               "danger": true,

@@ -13,6 +13,8 @@
 #include <QJsonDocument>
 #include <QMutexLocker>
 #include <QReadLocker>
+#include <QScopedPointer>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <QWriteLocker>
@@ -169,6 +171,259 @@ StreamingPreferences::Language strToLanguage(const QString& s)
     if (s == "eo") return StreamingPreferences::LANG_EO;
     if (s == "ta") return StreamingPreferences::LANG_TA;
     return StreamingPreferences::LANG_AUTO;
+}
+
+bool isGlobalOnlyKey(const QString& key)
+{
+    return key == "host.enableMdns"
+           || key == "shell.displayMode"
+           || key == "ui.nativeDisplayMode"
+           || key == "app.language"
+           || key == "ui.connectionWarnings"
+           || key == "ui.configurationWarnings"
+           || key == "ui.richPresence"
+           || key == "status.gamepad"
+           || key == "shell.moonlightPath"
+           || key == "action.resetDefaults";
+}
+
+QJsonObject loadHostOverrides(const QString& hostId)
+{
+    if (hostId.isEmpty()) {
+        return QJsonObject();
+    }
+    QSettings settings;
+    QString raw = settings.value(QStringLiteral("hostOverridesJson/%1").arg(hostId)).toString();
+    if (raw.isEmpty()) {
+        return QJsonObject();
+    }
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(raw.toUtf8(), &err);
+    return (err.error == QJsonParseError::NoError && doc.isObject()) ? doc.object() : QJsonObject();
+}
+
+void saveHostOverrides(const QString& hostId, const QJsonObject& obj)
+{
+    if (hostId.isEmpty()) {
+        return;
+    }
+    QSettings settings;
+    QString key = QStringLiteral("hostOverridesJson/%1").arg(hostId);
+    if (obj.isEmpty()) {
+        settings.remove(key);
+    } else {
+        settings.setValue(key, QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact)));
+    }
+}
+
+void removeHostOverrides(const QString& hostId)
+{
+    if (hostId.isEmpty()) {
+        return;
+    }
+    QSettings settings;
+    settings.remove(QStringLiteral("hostOverridesJson/%1").arg(hostId));
+}
+
+QJsonObject serializeSchemaValues(const StreamingPreferences* p)
+{
+    QJsonObject values;
+    values["video.resolution"] = QStringLiteral("%1x%2").arg(p->width).arg(p->height);
+    values["video.fps"] = p->fps;
+    values["video.bitrateKbps"] = p->bitrateKbps;
+    values["video.unlockBitrate"] = p->unlockBitrate;
+    values["video.autoAdjustBitrate"] = p->autoAdjustBitrate;
+    switch (p->videoCodecConfig) {
+    case StreamingPreferences::VCC_FORCE_H264: values["video.codec"] = "H.264"; break;
+    case StreamingPreferences::VCC_FORCE_HEVC:
+    case StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED: values["video.codec"] = "HEVC"; break;
+    case StreamingPreferences::VCC_FORCE_AV1: values["video.codec"] = "AV1"; break;
+    default: values["video.codec"] = "auto"; break;
+    }
+    values["video.hdr"] = p->enableHdr;
+    values["video.yuv444"] = p->enableYUV444;
+    values["video.displayMode"] = windowModeToStr(p->windowMode);
+    values["video.vsync"] = p->enableVsync;
+    values["video.framePacing"] = p->framePacing;
+
+    switch (p->audioConfig) {
+    case StreamingPreferences::AC_51_SURROUND: values["audio.config"] = "5.1-surround"; break;
+    case StreamingPreferences::AC_71_SURROUND: values["audio.config"] = "7.1-surround"; break;
+    default: values["audio.config"] = "stereo"; break;
+    }
+    values["audio.onHost"] = p->playAudioOnHost;
+    values["audio.muteOnFocusLoss"] = p->muteOnFocusLoss;
+
+    values["host.enableMdns"] = p->enableMdns;
+    values["host.gameOptimizations"] = p->gameOptimizations;
+    values["host.quitAppAfter"] = p->quitAppAfter;
+    values["host.keepAwake"] = p->keepAwake;
+
+    values["ui.nativeDisplayMode"] = uiDisplayModeToStr(p->uiDisplayMode);
+    values["app.language"] = languageToStr(p->language);
+    values["ui.showPerformanceOverlay"] = p->showPerformanceOverlay;
+    values["ui.connectionWarnings"] = p->connectionWarnings;
+    values["ui.configurationWarnings"] = p->configurationWarnings;
+    values["ui.richPresence"] = p->richPresence;
+
+    values["input.absoluteMouse"] = p->absoluteMouseMode;
+    values["input.swapMouseButtons"] = p->swapMouseButtons;
+    values["input.touchscreenTrackpad"] = !p->absoluteTouchMode;
+    values["input.reverseScroll"] = p->reverseScrollDirection;
+    switch (p->captureSysKeysMode) {
+    case StreamingPreferences::CSK_OFF: values["input.captureSystemKeys"] = "never"; break;
+    case StreamingPreferences::CSK_ALWAYS: values["input.captureSystemKeys"] = "always"; break;
+    default: values["input.captureSystemKeys"] = "fullscreen"; break;
+    }
+
+    values["gamepad.multiController"] = p->multiController;
+    values["gamepad.swapFaceButtons"] = p->swapFaceButtons;
+    values["gamepad.gamepadMouse"] = p->gamepadMouse;
+    values["gamepad.backgroundGamepad"] = p->backgroundGamepad;
+    values["gamepad.guideButtonCombo"] = comboToStr(p->guideButtonCombo);
+    values["gamepad.touchpadButtonCombo"] = comboToStr(p->touchpadButtonCombo);
+
+    switch (p->videoDecoderSelection) {
+    case StreamingPreferences::VDS_FORCE_HARDWARE: values["video.decoder"] = "hardware"; break;
+    case StreamingPreferences::VDS_FORCE_SOFTWARE: values["video.decoder"] = "software"; break;
+    default: values["video.decoder"] = "auto"; break;
+    }
+    values["video.renderer"] = rendererToStr(p->rendererSelection);
+    values["network.packetSize"] = p->packetSize;
+    values["network.detectNetworkBlocking"] = p->detectNetworkBlocking;
+    return values;
+}
+
+bool applySingleKeyToPrefs(StreamingPreferences* p, const QString& key, const QJsonValue& value, QString* errorOut)
+{
+    if (key == "video.resolution") {
+        QStringList parts = value.toString().split('x');
+        if (parts.size() != 2) {
+            if (errorOut) *errorOut = QStringLiteral("Invalid resolution format");
+            return false;
+        }
+        bool okW = false, okH = false;
+        int w = parts[0].toInt(&okW);
+        int h = parts[1].toInt(&okH);
+        if (!okW || !okH || w <= 0 || h <= 0) {
+            if (errorOut) *errorOut = QStringLiteral("Invalid resolution value");
+            return false;
+        }
+        p->width = w;
+        p->height = h;
+    } else if (key == "video.fps") {
+        int fps = value.toInt(p->fps);
+        if (fps > 0) p->fps = fps;
+    } else if (key == "video.bitrateKbps") {
+        int cap = p->unlockBitrate ? 500000 : 150000;
+        p->bitrateKbps = qBound(500, value.toInt(p->bitrateKbps), cap);
+    } else if (key == "video.unlockBitrate") {
+        p->unlockBitrate = value.toBool(p->unlockBitrate);
+        if (!p->unlockBitrate && p->bitrateKbps > 150000) {
+            p->bitrateKbps = 150000;
+        }
+    } else if (key == "video.autoAdjustBitrate") {
+        p->autoAdjustBitrate = value.toBool(p->autoAdjustBitrate);
+    } else if (key == "video.codec") {
+        QString c = value.toString();
+        if (c == "H.264") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_H264;
+        else if (c == "HEVC") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_HEVC;
+        else if (c == "AV1") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_AV1;
+        else p->videoCodecConfig = StreamingPreferences::VCC_AUTO;
+    } else if (key == "video.hdr") {
+        p->enableHdr = value.toBool(p->enableHdr);
+    } else if (key == "video.yuv444") {
+        p->enableYUV444 = value.toBool(p->enableYUV444);
+    } else if (key == "video.displayMode") {
+        p->windowMode = strToWindowMode(value.toString());
+    } else if (key == "video.vsync") {
+        p->enableVsync = value.toBool(p->enableVsync);
+    } else if (key == "video.framePacing") {
+        p->framePacing = value.toBool(p->framePacing);
+    } else if (key == "audio.config") {
+        QString a = value.toString();
+        if (a == "5.1-surround") p->audioConfig = StreamingPreferences::AC_51_SURROUND;
+        else if (a == "7.1-surround") p->audioConfig = StreamingPreferences::AC_71_SURROUND;
+        else p->audioConfig = StreamingPreferences::AC_STEREO;
+    } else if (key == "audio.onHost") {
+        p->playAudioOnHost = value.toBool(p->playAudioOnHost);
+    } else if (key == "audio.muteOnFocusLoss") {
+        p->muteOnFocusLoss = value.toBool(p->muteOnFocusLoss);
+    } else if (key == "host.enableMdns") {
+        p->enableMdns = value.toBool(p->enableMdns);
+    } else if (key == "host.gameOptimizations") {
+        p->gameOptimizations = value.toBool(p->gameOptimizations);
+    } else if (key == "host.quitAppAfter") {
+        p->quitAppAfter = value.toBool(p->quitAppAfter);
+    } else if (key == "host.keepAwake") {
+        p->keepAwake = value.toBool(p->keepAwake);
+    } else if (key == "ui.nativeDisplayMode") {
+        p->uiDisplayMode = strToUiDisplayMode(value.toString());
+    } else if (key == "app.language") {
+        p->language = strToLanguage(value.toString());
+    } else if (key == "ui.showPerformanceOverlay") {
+        p->showPerformanceOverlay = value.toBool(p->showPerformanceOverlay);
+    } else if (key == "ui.connectionWarnings") {
+        p->connectionWarnings = value.toBool(p->connectionWarnings);
+    } else if (key == "ui.configurationWarnings") {
+        p->configurationWarnings = value.toBool(p->configurationWarnings);
+    } else if (key == "ui.richPresence") {
+        p->richPresence = value.toBool(p->richPresence);
+    } else if (key == "input.absoluteMouse") {
+        p->absoluteMouseMode = value.toBool(p->absoluteMouseMode);
+    } else if (key == "input.swapMouseButtons") {
+        p->swapMouseButtons = value.toBool(p->swapMouseButtons);
+    } else if (key == "input.touchscreenTrackpad") {
+        p->absoluteTouchMode = !value.toBool(!p->absoluteTouchMode);
+    } else if (key == "input.reverseScroll") {
+        p->reverseScrollDirection = value.toBool(p->reverseScrollDirection);
+    } else if (key == "input.captureSystemKeys") {
+        QString k = value.toString();
+        if (k == "never") p->captureSysKeysMode = StreamingPreferences::CSK_OFF;
+        else if (k == "always") p->captureSysKeysMode = StreamingPreferences::CSK_ALWAYS;
+        else p->captureSysKeysMode = StreamingPreferences::CSK_FULLSCREEN;
+    } else if (key == "gamepad.multiController") {
+        p->multiController = value.toBool(p->multiController);
+    } else if (key == "gamepad.swapFaceButtons") {
+        p->swapFaceButtons = value.toBool(p->swapFaceButtons);
+    } else if (key == "gamepad.gamepadMouse") {
+        p->gamepadMouse = value.toBool(p->gamepadMouse);
+    } else if (key == "gamepad.backgroundGamepad") {
+        p->backgroundGamepad = value.toBool(p->backgroundGamepad);
+    } else if (key == "gamepad.guideButtonCombo") {
+        p->guideButtonCombo = strToCombo(value.toString());
+    } else if (key == "gamepad.touchpadButtonCombo") {
+        p->touchpadButtonCombo = strToCombo(value.toString());
+    } else if (key == "video.decoder") {
+        QString d = value.toString();
+        if (d == "hardware") p->videoDecoderSelection = StreamingPreferences::VDS_FORCE_HARDWARE;
+        else if (d == "software") p->videoDecoderSelection = StreamingPreferences::VDS_FORCE_SOFTWARE;
+        else p->videoDecoderSelection = StreamingPreferences::VDS_AUTO;
+    } else if (key == "video.renderer") {
+        p->rendererSelection = strToRenderer(value.toString());
+    } else if (key == "network.packetSize") {
+        p->packetSize = qBound(0, value.toInt(p->packetSize), 1392);
+    } else if (key == "network.detectNetworkBlocking") {
+        p->detectNetworkBlocking = value.toBool(p->detectNetworkBlocking);
+    } else {
+        if (errorOut) *errorOut = QStringLiteral("Unknown setting key: %1").arg(key);
+        return false;
+    }
+    return true;
+}
+
+void applyOverridesToPrefs(StreamingPreferences* p, const QJsonObject& overrides)
+{
+    // Apply unlockBitrate before bitrateKbps so high overridden bitrates aren't prematurely clamped.
+    if (overrides.contains("video.unlockBitrate")) {
+        applySingleKeyToPrefs(p, QStringLiteral("video.unlockBitrate"), overrides.value("video.unlockBitrate"), nullptr);
+    }
+    for (auto it = overrides.constBegin(); it != overrides.constEnd(); ++it) {
+        if (it.key() == "video.unlockBitrate" || isGlobalOnlyKey(it.key())) {
+            continue;
+        }
+        applySingleKeyToPrefs(p, it.key(), it.value(), nullptr);
+    }
 }
 
 } // namespace
@@ -484,7 +739,7 @@ void Server::applyPrefsPatch(const QJsonObject& patch)
     p->save();
 }
 
-QJsonObject Server::buildSettingsSchema() const
+QJsonObject Server::buildSettingsSchema(const QString& hostId) const
 {
     QFile file(QStringLiteral(":/data/settings-schema.pc.json"));
     if (!file.open(QIODevice::ReadOnly)) {
@@ -496,93 +751,54 @@ QJsonObject Server::buildSettingsSchema() const
         return QJsonObject();
     }
 
-    StreamingPreferences* p = StreamingPreferences::get();
-    QJsonObject values;
-    QString resStr = QStringLiteral("%1x%2").arg(p->width).arg(p->height);
-    values["video.resolution"] = resStr;
-    values["video.fps"] = p->fps;
-    values["video.bitrateKbps"] = p->bitrateKbps;
-    values["video.unlockBitrate"] = p->unlockBitrate;
-    values["video.autoAdjustBitrate"] = p->autoAdjustBitrate;
-    switch (p->videoCodecConfig) {
-    case StreamingPreferences::VCC_FORCE_H264: values["video.codec"] = "H.264"; break;
-    case StreamingPreferences::VCC_FORCE_HEVC:
-    case StreamingPreferences::VCC_FORCE_HEVC_HDR_DEPRECATED: values["video.codec"] = "HEVC"; break;
-    case StreamingPreferences::VCC_FORCE_AV1: values["video.codec"] = "AV1"; break;
-    default: values["video.codec"] = "auto"; break;
-    }
-    values["video.hdr"] = p->enableHdr;
-    values["video.yuv444"] = p->enableYUV444;
-    values["video.displayMode"] = windowModeToStr(p->windowMode);
-    values["video.vsync"] = p->enableVsync;
-    values["video.framePacing"] = p->framePacing;
+    const bool isHostMode = !hostId.isEmpty();
+    StreamingPreferences* globalPrefs = StreamingPreferences::get();
+    QJsonObject globalValues = serializeSchemaValues(globalPrefs);
 
-    switch (p->audioConfig) {
-    case StreamingPreferences::AC_51_SURROUND: values["audio.config"] = "5.1-surround"; break;
-    case StreamingPreferences::AC_71_SURROUND: values["audio.config"] = "7.1-surround"; break;
-    default: values["audio.config"] = "stereo"; break;
-    }
-    values["audio.onHost"] = p->playAudioOnHost;
-    values["audio.muteOnFocusLoss"] = p->muteOnFocusLoss;
-
-    values["host.enableMdns"] = p->enableMdns;
-    values["host.gameOptimizations"] = p->gameOptimizations;
-    values["host.quitAppAfter"] = p->quitAppAfter;
-    values["host.keepAwake"] = p->keepAwake;
-
-    values["ui.nativeDisplayMode"] = uiDisplayModeToStr(p->uiDisplayMode);
-    values["app.language"] = languageToStr(p->language);
-    values["ui.showPerformanceOverlay"] = p->showPerformanceOverlay;
-    values["ui.connectionWarnings"] = p->connectionWarnings;
-    values["ui.configurationWarnings"] = p->configurationWarnings;
-    values["ui.richPresence"] = p->richPresence;
-
-    values["input.absoluteMouse"] = p->absoluteMouseMode;
-    values["input.swapMouseButtons"] = p->swapMouseButtons;
-    values["input.touchscreenTrackpad"] = !p->absoluteTouchMode;
-    values["input.reverseScroll"] = p->reverseScrollDirection;
-    switch (p->captureSysKeysMode) {
-    case StreamingPreferences::CSK_OFF: values["input.captureSystemKeys"] = "never"; break;
-    case StreamingPreferences::CSK_ALWAYS: values["input.captureSystemKeys"] = "always"; break;
-    default: values["input.captureSystemKeys"] = "fullscreen"; break;
+    QScopedPointer<StreamingPreferences> hostPrefsCopy;
+    QJsonObject overrides;
+    const StreamingPreferences* effectivePrefs = globalPrefs;
+    QJsonObject effectiveValues = globalValues;
+    if (isHostMode) {
+        overrides = loadHostOverrides(hostId);
+        hostPrefsCopy.reset(globalPrefs->clone());
+        applyOverridesToPrefs(hostPrefsCopy.data(), overrides);
+        effectivePrefs = hostPrefsCopy.data();
+        effectiveValues = serializeSchemaValues(effectivePrefs);
     }
 
-    values["gamepad.multiController"] = p->multiController;
-    values["gamepad.swapFaceButtons"] = p->swapFaceButtons;
-    values["gamepad.gamepadMouse"] = p->gamepadMouse;
-    values["gamepad.backgroundGamepad"] = p->backgroundGamepad;
-    values["gamepad.guideButtonCombo"] = comboToStr(p->guideButtonCombo);
-    values["gamepad.touchpadButtonCombo"] = comboToStr(p->touchpadButtonCombo);
-
-    switch (p->videoDecoderSelection) {
-    case StreamingPreferences::VDS_FORCE_HARDWARE: values["video.decoder"] = "hardware"; break;
-    case StreamingPreferences::VDS_FORCE_SOFTWARE: values["video.decoder"] = "software"; break;
-    default: values["video.decoder"] = "auto"; break;
-    }
-    values["video.renderer"] = rendererToStr(p->rendererSelection);
-    values["network.packetSize"] = p->packetSize;
-    values["network.detectNetworkBlocking"] = p->detectNetworkBlocking;
-
+    QString resStr = QStringLiteral("%1x%2").arg(effectivePrefs->width).arg(effectivePrefs->height);
     QJsonObject schema = doc.object();
     QJsonArray cats = schema.value("categories").toArray();
+    QJsonArray outCats;
     for (int ci = 0; ci < cats.size(); ++ci) {
         QJsonObject cat = cats[ci].toObject();
         QJsonArray groups = cat.value("groups").toArray();
+        QJsonArray outGroups;
         for (int gi = 0; gi < groups.size(); ++gi) {
             QJsonObject grp = groups[gi].toObject();
             QJsonArray items = grp.value("items").toArray();
+            QJsonArray outItems;
             for (int ii = 0; ii < items.size(); ++ii) {
                 QJsonObject item = items[ii].toObject();
                 QString key = item.value("key").toString();
-                if (values.contains(key)) {
-                    item["value"] = values.value(key);
+                QString type = item.value("type").toString();
+                if (isHostMode && (item.value("scope").toString() == "global" || isGlobalOnlyKey(key) || type == "status" || type == "action")) {
+                    continue;
+                }
+                if (effectiveValues.contains(key)) {
+                    item["value"] = effectiveValues.value(key);
+                    if (isHostMode) {
+                        item["defaultValue"] = globalValues.value(key);
+                        item["overridden"] = overrides.contains(key);
+                    }
                 }
                 if (key == "video.bitrateKbps") {
-                    item["max"] = p->unlockBitrate ? 500000 : 150000;
+                    item["max"] = effectivePrefs->unlockBitrate ? 500000 : 150000;
                 } else if (key == "video.recommendedFullScreenMode") {
-                    QString rec = p->recommendedFullScreenMode == StreamingPreferences::WM_FULLSCREEN_DESKTOP
+                    QString rec = effectivePrefs->recommendedFullScreenMode == StreamingPreferences::WM_FULLSCREEN_DESKTOP
                                       ? QStringLiteral("无边框全屏")
-                                      : (p->recommendedFullScreenMode == StreamingPreferences::WM_WINDOWED
+                                      : (effectivePrefs->recommendedFullScreenMode == StreamingPreferences::WM_WINDOWED
                                              ? QStringLiteral("窗口")
                                              : QStringLiteral("独占全屏"));
                     item["valueText"] = rec;
@@ -606,38 +822,88 @@ QJsonObject Server::buildSettingsSchema() const
                     QJsonArray opts = item.value("options").toArray();
                     bool found = false;
                     for (const auto& ov : opts) {
-                        if (ov.toObject().value("value").toInt() == p->fps) {
+                        if (ov.toObject().value("value").toInt() == effectivePrefs->fps) {
                             found = true;
                             break;
                         }
                     }
                     if (!found) {
                         QJsonObject customOpt;
-                        customOpt["value"] = p->fps;
-                        customOpt["label"] = QStringLiteral("%1 FPS (自定义)").arg(p->fps);
+                        customOpt["value"] = effectivePrefs->fps;
+                        customOpt["label"] = QStringLiteral("%1 FPS (自定义)").arg(effectivePrefs->fps);
                         opts.append(customOpt);
                         item["options"] = opts;
                     }
                 }
-                items[ii] = item;
+                outItems.append(item);
             }
-            grp["items"] = items;
-            groups[gi] = grp;
+            if (!outItems.isEmpty()) {
+                grp["items"] = outItems;
+                outGroups.append(grp);
+            }
         }
-        cat["groups"] = groups;
-        cats[ci] = cat;
+        if (!outGroups.isEmpty()) {
+            cat["groups"] = outGroups;
+            outCats.append(cat);
+        }
     }
-    schema["categories"] = cats;
+    schema["categories"] = outCats;
     return schema;
 }
 
-QJsonObject Server::applySettingItem(const QString& key, const QJsonValue& value)
+QJsonObject Server::applySettingItem(const QString& key, const QJsonValue& value, const QString& hostId)
 {
-    StreamingPreferences* p = StreamingPreferences::get();
+    StreamingPreferences* globalPrefs = StreamingPreferences::get();
     QJsonObject res;
     res["ok"] = true;
     QJsonObject patch;
     QJsonObject schemaUpdates;
+
+    if (!hostId.isEmpty()) {
+        if (isGlobalOnlyKey(key)) {
+            res["ok"] = false;
+            res["error"] = QStringLiteral("Setting is global-only: %1").arg(key);
+            return res;
+        }
+        QJsonObject globalValues = serializeSchemaValues(globalPrefs);
+        QJsonObject overrides = loadHostOverrides(hostId);
+        QScopedPointer<StreamingPreferences> copy(globalPrefs->clone());
+        applyOverridesToPrefs(copy.data(), overrides);
+
+        QString errMsg;
+        if (!applySingleKeyToPrefs(copy.data(), key, value, &errMsg)) {
+            res["ok"] = false;
+            res["error"] = errMsg;
+            return res;
+        }
+        QJsonObject effectiveValues = serializeSchemaValues(copy.data());
+        QJsonValue newVal = effectiveValues.value(key);
+        bool overridden = (newVal != globalValues.value(key));
+        if (overridden) {
+            overrides[key] = newVal;
+        } else {
+            overrides.remove(key);
+        }
+        if (key == "video.unlockBitrate") {
+            QJsonObject brUpd;
+            brUpd["max"] = copy->unlockBitrate ? 500000 : 150000;
+            schemaUpdates["video.bitrateKbps"] = brUpd;
+            if (!copy->unlockBitrate) {
+                patch["video.bitrateKbps"] = copy->bitrateKbps;
+                if (copy->bitrateKbps != globalPrefs->bitrateKbps) {
+                    overrides["video.bitrateKbps"] = copy->bitrateKbps;
+                } else {
+                    overrides.remove("video.bitrateKbps");
+                }
+            }
+        }
+        saveHostOverrides(hostId, overrides);
+        res["overridden"] = overridden;
+        patch[key] = newVal;
+        res["patch"] = patch;
+        if (!schemaUpdates.isEmpty()) res["schemaUpdates"] = schemaUpdates;
+        return res;
+    }
 
     if (key == "shell.displayMode" || key == "shell.moonlightPath") {
         if (key == "shell.moonlightPath") {
@@ -646,138 +912,81 @@ QJsonObject Server::applySettingItem(const QString& key, const QJsonValue& value
         return res;
     }
 
-    if (key == "video.resolution") {
-        QStringList parts = value.toString().split('x');
-        if (parts.size() != 2) {
-            res["ok"] = false;
-            res["error"] = QStringLiteral("Invalid resolution format");
-            return res;
-        }
-        bool okW = false, okH = false;
-        int w = parts[0].toInt(&okW);
-        int h = parts[1].toInt(&okH);
-        if (!okW || !okH || w <= 0 || h <= 0) {
-            res["ok"] = false;
-            res["error"] = QStringLiteral("Invalid resolution value");
-            return res;
-        }
-        p->width = w;
-        p->height = h;
-    } else if (key == "video.fps") {
-        int fps = value.toInt(p->fps);
-        if (fps > 0) p->fps = fps;
-    } else if (key == "video.bitrateKbps") {
-        int cap = p->unlockBitrate ? 500000 : 150000;
-        p->bitrateKbps = qBound(500, value.toInt(p->bitrateKbps), cap);
-    } else if (key == "video.unlockBitrate") {
-        p->unlockBitrate = value.toBool(p->unlockBitrate);
-        int cap = p->unlockBitrate ? 500000 : 150000;
-        QJsonObject brUpd;
-        brUpd["max"] = cap;
-        schemaUpdates["video.bitrateKbps"] = brUpd;
-        if (!p->unlockBitrate && p->bitrateKbps > 150000) {
-            p->bitrateKbps = 150000;
-            patch["video.bitrateKbps"] = p->bitrateKbps;
-        }
-    } else if (key == "video.autoAdjustBitrate") {
-        p->autoAdjustBitrate = value.toBool(p->autoAdjustBitrate);
-    } else if (key == "video.codec") {
-        QString c = value.toString();
-        if (c == "H.264") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_H264;
-        else if (c == "HEVC") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_HEVC;
-        else if (c == "AV1") p->videoCodecConfig = StreamingPreferences::VCC_FORCE_AV1;
-        else p->videoCodecConfig = StreamingPreferences::VCC_AUTO;
-    } else if (key == "video.hdr") {
-        p->enableHdr = value.toBool(p->enableHdr);
-    } else if (key == "video.yuv444") {
-        p->enableYUV444 = value.toBool(p->enableYUV444);
-    } else if (key == "video.displayMode") {
-        p->windowMode = strToWindowMode(value.toString());
-    } else if (key == "video.vsync") {
-        p->enableVsync = value.toBool(p->enableVsync);
-    } else if (key == "video.framePacing") {
-        p->framePacing = value.toBool(p->framePacing);
-    } else if (key == "audio.config") {
-        QString a = value.toString();
-        if (a == "5.1-surround") p->audioConfig = StreamingPreferences::AC_51_SURROUND;
-        else if (a == "7.1-surround") p->audioConfig = StreamingPreferences::AC_71_SURROUND;
-        else p->audioConfig = StreamingPreferences::AC_STEREO;
-    } else if (key == "audio.onHost") {
-        p->playAudioOnHost = value.toBool(p->playAudioOnHost);
-    } else if (key == "audio.muteOnFocusLoss") {
-        p->muteOnFocusLoss = value.toBool(p->muteOnFocusLoss);
-    } else if (key == "host.enableMdns") {
-        p->enableMdns = value.toBool(p->enableMdns);
-        res["restartRequired"] = true;
-    } else if (key == "host.gameOptimizations") {
-        p->gameOptimizations = value.toBool(p->gameOptimizations);
-    } else if (key == "host.quitAppAfter") {
-        p->quitAppAfter = value.toBool(p->quitAppAfter);
-    } else if (key == "host.keepAwake") {
-        p->keepAwake = value.toBool(p->keepAwake);
-    } else if (key == "ui.nativeDisplayMode") {
-        p->uiDisplayMode = strToUiDisplayMode(value.toString());
-    } else if (key == "app.language") {
-        p->language = strToLanguage(value.toString());
-        p->retranslate();
-    } else if (key == "ui.showPerformanceOverlay") {
-        p->showPerformanceOverlay = value.toBool(p->showPerformanceOverlay);
-    } else if (key == "ui.connectionWarnings") {
-        p->connectionWarnings = value.toBool(p->connectionWarnings);
-    } else if (key == "ui.configurationWarnings") {
-        p->configurationWarnings = value.toBool(p->configurationWarnings);
-    } else if (key == "ui.richPresence") {
-        p->richPresence = value.toBool(p->richPresence);
-    } else if (key == "input.absoluteMouse") {
-        p->absoluteMouseMode = value.toBool(p->absoluteMouseMode);
-    } else if (key == "input.swapMouseButtons") {
-        p->swapMouseButtons = value.toBool(p->swapMouseButtons);
-    } else if (key == "input.touchscreenTrackpad") {
-        p->absoluteTouchMode = !value.toBool(!p->absoluteTouchMode);
-    } else if (key == "input.reverseScroll") {
-        p->reverseScrollDirection = value.toBool(p->reverseScrollDirection);
-    } else if (key == "input.captureSystemKeys") {
-        QString k = value.toString();
-        if (k == "never") p->captureSysKeysMode = StreamingPreferences::CSK_OFF;
-        else if (k == "always") p->captureSysKeysMode = StreamingPreferences::CSK_ALWAYS;
-        else p->captureSysKeysMode = StreamingPreferences::CSK_FULLSCREEN;
-    } else if (key == "gamepad.multiController") {
-        p->multiController = value.toBool(p->multiController);
-    } else if (key == "gamepad.swapFaceButtons") {
-        p->swapFaceButtons = value.toBool(p->swapFaceButtons);
-    } else if (key == "gamepad.gamepadMouse") {
-        p->gamepadMouse = value.toBool(p->gamepadMouse);
-    } else if (key == "gamepad.backgroundGamepad") {
-        p->backgroundGamepad = value.toBool(p->backgroundGamepad);
-    } else if (key == "gamepad.guideButtonCombo") {
-        p->guideButtonCombo = strToCombo(value.toString());
-    } else if (key == "gamepad.touchpadButtonCombo") {
-        p->touchpadButtonCombo = strToCombo(value.toString());
-    } else if (key == "video.decoder") {
-        QString d = value.toString();
-        if (d == "hardware") p->videoDecoderSelection = StreamingPreferences::VDS_FORCE_HARDWARE;
-        else if (d == "software") p->videoDecoderSelection = StreamingPreferences::VDS_FORCE_SOFTWARE;
-        else p->videoDecoderSelection = StreamingPreferences::VDS_AUTO;
-    } else if (key == "video.renderer") {
-        p->rendererSelection = strToRenderer(value.toString());
-    } else if (key == "network.packetSize") {
-        p->packetSize = qBound(0, value.toInt(p->packetSize), 1392);
-    } else if (key == "network.detectNetworkBlocking") {
-        p->detectNetworkBlocking = value.toBool(p->detectNetworkBlocking);
-    } else {
+    QString errMsg;
+    if (!applySingleKeyToPrefs(globalPrefs, key, value, &errMsg)) {
         res["ok"] = false;
-        res["error"] = QStringLiteral("Unknown setting key: %1").arg(key);
+        res["error"] = errMsg;
         return res;
     }
 
-    p->save();
+    if (key == "video.unlockBitrate") {
+        QJsonObject brUpd;
+        brUpd["max"] = globalPrefs->unlockBitrate ? 500000 : 150000;
+        schemaUpdates["video.bitrateKbps"] = brUpd;
+        if (!globalPrefs->unlockBitrate) {
+            patch["video.bitrateKbps"] = globalPrefs->bitrateKbps;
+        }
+    } else if (key == "host.enableMdns") {
+        res["restartRequired"] = true;
+    } else if (key == "app.language") {
+        globalPrefs->retranslate();
+    }
+
+    globalPrefs->save();
     if (!patch.isEmpty()) res["patch"] = patch;
     if (!schemaUpdates.isEmpty()) res["schemaUpdates"] = schemaUpdates;
     return res;
 }
 
-QJsonObject Server::handleSettingAction(const QString& actionId)
+QJsonObject Server::resetSettingItem(const QString& key, const QString& hostId)
 {
+    QJsonObject res;
+    if (hostId.isEmpty() || key.isEmpty()) {
+        res["ok"] = false;
+        res["error"] = QStringLiteral("hostId and key are required");
+        return res;
+    }
+    QJsonObject overrides = loadHostOverrides(hostId);
+    overrides.remove(key);
+    saveHostOverrides(hostId, overrides);
+
+    StreamingPreferences* globalPrefs = StreamingPreferences::get();
+    QJsonObject globalValues = serializeSchemaValues(globalPrefs);
+    QJsonObject patch;
+    if (globalValues.contains(key)) {
+        patch[key] = globalValues.value(key);
+    }
+    QJsonObject schemaUpdates;
+    if (key == "video.unlockBitrate") {
+        QJsonObject brUpd;
+        brUpd["max"] = globalPrefs->unlockBitrate ? 500000 : 150000;
+        schemaUpdates["video.bitrateKbps"] = brUpd;
+    }
+    res["ok"] = true;
+    res["overridden"] = false;
+    if (!patch.isEmpty()) res["patch"] = patch;
+    if (!schemaUpdates.isEmpty()) res["schemaUpdates"] = schemaUpdates;
+    res["toast"] = QStringLiteral("已恢复全局默认");
+    return res;
+}
+
+QJsonObject Server::clearHostSettings(const QString& hostId)
+{
+    QJsonObject res;
+    if (hostId.isEmpty()) {
+        res["ok"] = false;
+        res["error"] = QStringLiteral("hostId is required");
+        return res;
+    }
+    removeHostOverrides(hostId);
+    res["ok"] = true;
+    res["toast"] = QStringLiteral("已恢复全部全局设置");
+    return res;
+}
+
+QJsonObject Server::handleSettingAction(const QString& actionId, const QString& hostId)
+{
+    Q_UNUSED(hostId);
     QJsonObject res;
     if (actionId == "resetDefaults") {
         StreamingPreferences* p = StreamingPreferences::get();
@@ -933,6 +1142,7 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
             sendError(id, -404, "Host not found");
             return;
         }
+        removeHostOverrides(computer->uuid);
         m_ComputerManager->deleteHost(computer);
         sendResult(id, true);
         return;
@@ -1052,7 +1262,7 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
     }
 
     if (method == "getSettingsSchema") {
-        sendResult(id, buildSettingsSchema());
+        sendResult(id, buildSettingsSchema(params.value("hostId").toString().trimmed()));
         return;
     }
 
@@ -1062,7 +1272,19 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
             sendError(id, -32602, "key is required");
             return;
         }
-        sendResult(id, applySettingItem(key, params.value("value")));
+        sendResult(id, applySettingItem(key, params.value("value"), params.value("hostId").toString().trimmed()));
+        return;
+    }
+
+    if (method == "resetSetting") {
+        QString key = params.value("key").toString().trimmed();
+        QString hostId = params.value("hostId").toString().trimmed();
+        sendResult(id, resetSettingItem(key, hostId));
+        return;
+    }
+
+    if (method == "clearHostSettings") {
+        sendResult(id, clearHostSettings(params.value("hostId").toString().trimmed()));
         return;
     }
 
@@ -1072,7 +1294,7 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
             sendError(id, -32602, "actionId is required");
             return;
         }
-        sendResult(id, handleSettingAction(actionId));
+        sendResult(id, handleSettingAction(actionId, params.value("hostId").toString().trimmed()));
         return;
     }
 
@@ -1108,7 +1330,20 @@ void Server::handleRequest(const QJsonValue& id, const QString& method, const QJ
             applyPrefsPatch(params.value("prefs").toObject());
         }
 
-        Session* session = new Session(computer, targetApp, StreamingPreferences::get());
+        QJsonObject hostOverrides = loadHostOverrides(computer->uuid);
+        StreamingPreferences* sessionPrefs = StreamingPreferences::get();
+        StreamingPreferences* ownedPrefs = nullptr;
+        if (!hostOverrides.isEmpty()) {
+            ownedPrefs = StreamingPreferences::get()->clone();
+            applyOverridesToPrefs(ownedPrefs, hostOverrides);
+            sessionPrefs = ownedPrefs;
+        }
+
+        Session* session = new Session(computer, targetApp, sessionPrefs);
+        if (ownedPrefs != nullptr) {
+            // Qt destroys children after ~Session() completes, avoiding use-after-free.
+            ownedPrefs->setParent(session);
+        }
         m_ActiveSession = session;
 
         connect(session, &Session::stageStarting, this, &Server::onStreamStageStarting);

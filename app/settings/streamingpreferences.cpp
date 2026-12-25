@@ -201,6 +201,53 @@ void StreamingPreferences::reload()
     }
 }
 
+StreamingPreferences* StreamingPreferences::clone() const
+{
+    StreamingPreferences* copy = new StreamingPreferences(nullptr);
+    copy->width = width;
+    copy->height = height;
+    copy->fps = fps;
+    copy->bitrateKbps = bitrateKbps;
+    copy->unlockBitrate = unlockBitrate;
+    copy->autoAdjustBitrate = autoAdjustBitrate;
+    copy->enableVsync = enableVsync;
+    copy->gameOptimizations = gameOptimizations;
+    copy->playAudioOnHost = playAudioOnHost;
+    copy->multiController = multiController;
+    copy->enableMdns = enableMdns;
+    copy->quitAppAfter = quitAppAfter;
+    copy->absoluteMouseMode = absoluteMouseMode;
+    copy->absoluteTouchMode = absoluteTouchMode;
+    copy->framePacing = framePacing;
+    copy->connectionWarnings = connectionWarnings;
+    copy->configurationWarnings = configurationWarnings;
+    copy->richPresence = richPresence;
+    copy->gamepadMouse = gamepadMouse;
+    copy->detectNetworkBlocking = detectNetworkBlocking;
+    copy->showPerformanceOverlay = showPerformanceOverlay;
+    copy->swapMouseButtons = swapMouseButtons;
+    copy->muteOnFocusLoss = muteOnFocusLoss;
+    copy->backgroundGamepad = backgroundGamepad;
+    copy->reverseScrollDirection = reverseScrollDirection;
+    copy->swapFaceButtons = swapFaceButtons;
+    copy->guideButtonCombo = guideButtonCombo;
+    copy->touchpadButtonCombo = touchpadButtonCombo;
+    copy->keepAwake = keepAwake;
+    copy->packetSize = packetSize;
+    copy->audioConfig = audioConfig;
+    copy->videoCodecConfig = videoCodecConfig;
+    copy->enableHdr = enableHdr;
+    copy->enableYUV444 = enableYUV444;
+    copy->videoDecoderSelection = videoDecoderSelection;
+    copy->windowMode = windowMode;
+    copy->recommendedFullScreenMode = recommendedFullScreenMode;
+    copy->uiDisplayMode = uiDisplayMode;
+    copy->language = language;
+    copy->captureSysKeysMode = captureSysKeysMode;
+    copy->rendererSelection = rendererSelection;
+    return copy;
+}
+
 bool StreamingPreferences::retranslate()
 {
     static QTranslator* translator = nullptr;

@@ -17,6 +17,8 @@ public:
 
     void reload();
 
+    StreamingPreferences* clone() const;
+
     enum AudioConfig
     {
         AC_STEREO,
