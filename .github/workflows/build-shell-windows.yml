@@ -77,18 +77,21 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Checkout shared UI submodule
+        run: git submodule update --init shell/ui
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: shell/package-lock.json
+          cache-dependency-path: shell/ui/package-lock.json
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install frontend dependencies
-        working-directory: shell
+        working-directory: shell/ui
         run: npm ci
 
       - name: Build Tauri shell (no bundle)

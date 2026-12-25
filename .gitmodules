@@ -7,3 +7,6 @@
 [submodule "app/SDL_GameControllerDB"]
 	path = app/SDL_GameControllerDB
 	url = https://github.com/gabomdq/SDL_GameControllerDB.git
+[submodule "shell/ui"]
+	path = shell/ui
+	url = https://github.com/mrkangi/moonlight-shell-ui.git
