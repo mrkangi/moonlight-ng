@@ -332,9 +332,17 @@ NvHTTP::quitApp()
     // Throws if the request failed
     verifyResponseStatus(response);
 
-    // Newer GFE versions will just return success even if quitting fails
-    // if we're not the original requester.
-    if (getCurrentGame(getServerInfo(NvHTTP::NVLL_ERROR)) != 0) {
+    // Newer GFE/Sunshine versions may return success before the host finishes
+    // clearing currentgame (often 0.5-3s on slow teardowns). Poll briefly
+    // before assuming this session belongs to another device (synthetic 599).
+    int currentGame = getCurrentGame(getServerInfo(NvHTTP::NVLL_ERROR));
+    for (int attempt = 0; currentGame != 0 && attempt < 10; ++attempt) {
+        QEventLoop waitLoop;
+        QTimer::singleShot(300, &waitLoop, &QEventLoop::quit);
+        waitLoop.exec();
+        currentGame = getCurrentGame(getServerInfo(NvHTTP::NVLL_ERROR));
+    }
+    if (currentGame != 0) {
         // Generate a synthetic GfeResponseException letting the caller know
         // that they can't kill someone else's stream.
         throw GfeHttpResponseException(599, "");
