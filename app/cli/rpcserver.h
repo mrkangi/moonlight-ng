@@ -75,6 +75,9 @@ private:
     QJsonObject serializeApp(const QSharedPointer<NvComputer>& computer, NvApp& app, bool fetchBoxArt);
     QJsonObject serializePrefs() const;
     void applyPrefsPatch(const QJsonObject& patch);
+    QJsonObject buildSettingsSchema() const;
+    QJsonObject applySettingItem(const QString& key, const QJsonValue& value);
+    QJsonObject handleSettingAction(const QString& actionId);
     QString readBoxArtDataUrl(const QUrl& url) const;
     QSharedPointer<NvComputer> findComputer(const QString& uuid) const;
 

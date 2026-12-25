@@ -1,0 +1,568 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows",
+  "categories": [
+    {
+      "id": "basic",
+      "label": "基础",
+      "icon": "monitor",
+      "groups": [
+        {
+          "id": "video",
+          "label": "视频",
+          "items": [
+            {
+              "key": "video.resolution",
+              "type": "select",
+              "label": "分辨率",
+              "value": "1920x1080",
+              "presentation": "sheet",
+              "options": [
+                { "value": "1280x720", "label": "720p (1280×720)" },
+                { "value": "1280x800", "label": "800p (1280×800)" },
+                { "value": "1600x900", "label": "900p (1600×900)" },
+                { "value": "1920x1080", "label": "1080p (1920×1080)" },
+                { "value": "1920x1200", "label": "1200p (1920×1200)" },
+                { "value": "2560x1080", "label": "UW-FHD (2560×1080)" },
+                { "value": "2560x1440", "label": "1440p (2560×1440)" },
+                { "value": "2560x1600", "label": "1600p (2560×1600)" },
+                { "value": "3440x1440", "label": "UW-QHD (3440×1440)" },
+                { "value": "3840x2160", "label": "4K (3840×2160)" }
+              ]
+            },
+            {
+              "key": "video.fps",
+              "type": "select",
+              "label": "帧率",
+              "value": 60,
+              "presentation": "sheet",
+              "options": [
+                { "value": 30, "label": "30 FPS" },
+                { "value": 60, "label": "60 FPS" },
+                { "value": 90, "label": "90 FPS" },
+                { "value": 120, "label": "120 FPS" },
+                { "value": 144, "label": "144 FPS" },
+                { "value": 165, "label": "165 FPS" },
+                { "value": 240, "label": "240 FPS" }
+              ]
+            },
+            {
+              "key": "video.bitrateKbps",
+              "type": "slider",
+              "label": "视频码率",
+              "desc": "更高码率画质更清晰，但需要更稳定的局域网带宽",
+              "value": 20000,
+              "min": 500,
+              "max": 150000,
+              "step": 500,
+              "scale": 0.001,
+              "unit": "Mbps"
+            },
+            {
+              "key": "video.unlockBitrate",
+              "type": "toggle",
+              "label": "解锁码率上限",
+              "desc": "允许码率最高提升至 500 Mbps（需千兆有线或 Wi-Fi 6E/7）",
+              "value": false
+            },
+            {
+              "key": "video.autoAdjustBitrate",
+              "type": "toggle",
+              "label": "自动调节码率",
+              "desc": "修改分辨率、帧率或 YUV 4:4:4 时自动匹配推荐码率",
+              "value": true
+            },
+            {
+              "key": "video.codec",
+              "type": "select",
+              "label": "视频编码",
+              "value": "auto",
+              "presentation": "segment",
+              "options": [
+                { "value": "auto", "label": "自动" },
+                { "value": "H.264", "label": "H.264" },
+                { "value": "HEVC", "label": "HEVC" },
+                { "value": "AV1", "label": "AV1" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "display",
+          "label": "显示",
+          "items": [
+            {
+              "key": "video.hdr",
+              "type": "toggle",
+              "label": "HDR 串流",
+              "desc": "需要主机显卡、显示器与客户端均支持 HDR10",
+              "value": false
+            },
+            {
+              "key": "video.yuv444",
+              "type": "toggle",
+              "label": "YUV 4:4:4 色度采样",
+              "desc": "文字边缘更锐利，但编码负载与带宽需求翻倍",
+              "value": false
+            },
+            {
+              "key": "video.displayMode",
+              "type": "select",
+              "label": "串流画面模式",
+              "value": "fullscreen",
+              "presentation": "segment",
+              "options": [
+                { "value": "windowed", "label": "窗口" },
+                { "value": "fullscreen", "label": "全屏" },
+                { "value": "borderless", "label": "无边框" }
+              ]
+            },
+            {
+              "key": "video.recommendedFullScreenMode",
+              "type": "status",
+              "label": "系统推荐全屏模式",
+              "tone": "muted",
+              "valueText": "全屏"
+            },
+            {
+              "key": "video.vsync",
+              "type": "toggle",
+              "label": "垂直同步 (V-Sync)",
+              "desc": "消除画面撕裂，但可能略微增加显示延迟",
+              "value": true
+            },
+            {
+              "key": "video.framePacing",
+              "type": "toggle",
+              "label": "帧率平滑 (Frame Pacing)",
+              "desc": "以轻微延迟换取更均匀的帧呈现节奏",
+              "value": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "audio",
+      "label": "音频",
+      "icon": "volume",
+      "groups": [
+        {
+          "id": "output",
+          "label": "输出",
+          "items": [
+            {
+              "key": "audio.config",
+              "type": "select",
+              "label": "声道配置",
+              "value": "stereo",
+              "presentation": "segment",
+              "options": [
+                { "value": "stereo", "label": "立体声" },
+                { "value": "5.1-surround", "label": "5.1" },
+                { "value": "7.1-surround", "label": "7.1" }
+              ]
+            },
+            {
+              "key": "audio.onHost",
+              "type": "toggle",
+              "label": "在主机同时播放音频",
+              "desc": "串流时保留电脑本地扬声器输出",
+              "value": false
+            },
+            {
+              "key": "audio.muteOnFocusLoss",
+              "type": "toggle",
+              "label": "失去焦点时静音",
+              "desc": "切换到其他窗口时暂停播放串流声音",
+              "value": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "host",
+      "label": "主机",
+      "icon": "server",
+      "groups": [
+        {
+          "id": "behavior",
+          "label": "主机行为",
+          "items": [
+            {
+              "key": "host.enableMdns",
+              "type": "toggle",
+              "label": "自动发现局域网主机 (mDNS)",
+              "desc": "自动扫描同一局域网内开启 Sunshine / GFE 的设备",
+              "value": true,
+              "restartRequired": true
+            },
+            {
+              "key": "host.gameOptimizations",
+              "type": "toggle",
+              "label": "游戏画面优化 (SOPS)",
+              "desc": "允许主机按目标分辨率与帧率自动调整游戏设置",
+              "value": true
+            },
+            {
+              "key": "host.quitAppAfter",
+              "type": "toggle",
+              "label": "断开后退出主机应用",
+              "desc": "结束串流会话时自动关闭正在运行的游戏",
+              "value": false
+            },
+            {
+              "key": "host.keepAwake",
+              "type": "toggle",
+              "label": "串流时保持屏幕常亮",
+              "desc": "防止系统在串流过程中自动息屏或休眠",
+              "value": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "interface",
+      "label": "界面",
+      "icon": "sparkles",
+      "groups": [
+        {
+          "id": "window",
+          "label": "启动器与窗口",
+          "items": [
+            {
+              "key": "shell.displayMode",
+              "type": "select",
+              "label": "启动器显示模式",
+              "value": "fullscreen",
+              "presentation": "segment",
+              "options": [
+                { "value": "fullscreen", "label": "全屏" },
+                { "value": "borderless", "label": "无边框" },
+                { "value": "windowed", "label": "窗口" }
+              ]
+            },
+            {
+              "key": "ui.nativeDisplayMode",
+              "type": "select",
+              "label": "传统 Qt 界面窗口模式",
+              "desc": "仅影响直接启动 Moonlight Qt GUI 时的窗口状态",
+              "value": "windowed",
+              "presentation": "segment",
+              "options": [
+                { "value": "windowed", "label": "窗口" },
+                { "value": "maximized", "label": "最大化" },
+                { "value": "fullscreen", "label": "全屏" }
+              ]
+            },
+            {
+              "key": "app.language",
+              "type": "select",
+              "label": "内核语言",
+              "desc": "影响 Moonlight 内核提示与错误文案",
+              "value": "auto",
+              "presentation": "sheet",
+              "options": [
+                { "value": "auto", "label": "跟随系统 (Auto)" },
+                { "value": "en", "label": "English" },
+                { "value": "zh-CN", "label": "简体中文" },
+                { "value": "zh-TW", "label": "繁體中文" },
+                { "value": "ja", "label": "日本語" },
+                { "value": "ko", "label": "한국어" },
+                { "value": "fr", "label": "Français" },
+                { "value": "de", "label": "Deutsch" },
+                { "value": "es", "label": "Español" },
+                { "value": "ru", "label": "Русский" },
+                { "value": "it", "label": "Italiano" },
+                { "value": "pt", "label": "Português" },
+                { "value": "pt-BR", "label": "Português (Brasil)" },
+                { "value": "nl", "label": "Nederlands" },
+                { "value": "sv", "label": "Svenska" },
+                { "value": "nb-NO", "label": "Norsk bokmål" },
+                { "value": "tr", "label": "Türkçe" },
+                { "value": "pl", "label": "Polski" },
+                { "value": "cs", "label": "Čeština" },
+                { "value": "hu", "label": "Magyar" },
+                { "value": "uk", "label": "Українська" },
+                { "value": "el", "label": "Ελληνικά" },
+                { "value": "he", "label": "עברית" },
+                { "value": "vi", "label": "Tiếng Việt" },
+                { "value": "th", "label": "ไทย" },
+                { "value": "hi", "label": "हिन्दी" },
+                { "value": "ckb", "label": "کوردی (سۆرانی)" },
+                { "value": "lt", "label": "Lietuvių" },
+                { "value": "et", "label": "Eesti" },
+                { "value": "bg", "label": "Български" },
+                { "value": "eo", "label": "Esperanto" },
+                { "value": "ta", "label": "தமிழ்" }
+              ]
+            },
+            {
+              "key": "ui.showPerformanceOverlay",
+              "type": "toggle",
+              "label": "串流时显示性能统计",
+              "desc": "实时显示分辨率、帧率、解码耗时与丢包率",
+              "value": false
+            },
+            {
+              "key": "ui.connectionWarnings",
+              "type": "toggle",
+              "label": "显示连接状态警告",
+              "desc": "在丢包或码率受限时显示提示",
+              "value": true
+            },
+            {
+              "key": "ui.configurationWarnings",
+              "type": "toggle",
+              "label": "显示配置警告",
+              "desc": "当编解码器或 HDR 等选项不匹配时提醒",
+              "value": true
+            },
+            {
+              "key": "ui.richPresence",
+              "type": "toggle",
+              "label": "Discord 状态同步 (Rich Presence)",
+              "value": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "input",
+      "label": "输入",
+      "icon": "keyboard",
+      "groups": [
+        {
+          "id": "mouse",
+          "label": "鼠标与触控",
+          "items": [
+            {
+              "key": "input.absoluteMouse",
+              "type": "toggle",
+              "label": "绝对鼠标定位",
+              "desc": "适合远程桌面；玩 FPS 游戏时建议关闭",
+              "value": false
+            },
+            {
+              "key": "input.swapMouseButtons",
+              "type": "toggle",
+              "label": "交换鼠标左右键",
+              "value": false
+            },
+            {
+              "key": "input.touchscreenTrackpad",
+              "type": "toggle",
+              "label": "触摸屏作为触控板",
+              "desc": "开启后使用相对移动手势（对应关闭绝对触控）",
+              "value": false
+            },
+            {
+              "key": "input.reverseScroll",
+              "type": "toggle",
+              "label": "反转滚轮方向",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": "keyboard",
+          "label": "键盘",
+          "items": [
+            {
+              "key": "input.captureSystemKeys",
+              "type": "select",
+              "label": "捕获系统快捷键",
+              "desc": "将 Alt+Tab、Win 等系统组合键转发到远程主机",
+              "value": "never",
+              "presentation": "segment",
+              "options": [
+                { "value": "never", "label": "关闭" },
+                { "value": "fullscreen", "label": "全屏时" },
+                { "value": "always", "label": "始终" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gamepad",
+      "label": "手柄",
+      "icon": "gamepad",
+      "groups": [
+        {
+          "id": "ctrl",
+          "label": "控制器",
+          "items": [
+            {
+              "key": "status.gamepad",
+              "type": "status",
+              "label": "当前手柄状态",
+              "tone": "muted",
+              "valueText": "未检测到手柄（可用键盘操作）"
+            },
+            {
+              "key": "gamepad.multiController",
+              "type": "toggle",
+              "label": "多手柄支持",
+              "desc": "关闭时将所有本地手柄合并为 1 号手柄",
+              "value": true
+            },
+            {
+              "key": "gamepad.swapFaceButtons",
+              "type": "toggle",
+              "label": "交换 A/B 与 X/Y（任天堂布局）",
+              "value": false
+            },
+            {
+              "key": "gamepad.gamepadMouse",
+              "type": "toggle",
+              "label": "允许长按 Start 切换手柄模拟鼠标",
+              "value": true
+            },
+            {
+              "key": "gamepad.backgroundGamepad",
+              "type": "toggle",
+              "label": "窗口失去焦点时仍响应手柄",
+              "value": false
+            }
+          ]
+        },
+        {
+          "id": "combos",
+          "label": "组合键映射（PS / Guide）",
+          "items": [
+            {
+              "key": "gamepad.guideButtonCombo",
+              "type": "select",
+              "label": "模拟 PS / Guide 键",
+              "desc": "无 PS 键时通过组合键触发 Guide；长按不会误开鼠标模式",
+              "value": "off",
+              "presentation": "sheet",
+              "options": [
+                { "value": "off", "label": "关闭" },
+                { "value": "select-start", "label": "Select + Start" },
+                { "value": "select-l3", "label": "Select + L3" },
+                { "value": "select-r3", "label": "Select + R3" },
+                { "value": "select-down", "label": "Select + ↓" },
+                { "value": "lb-rb-select", "label": "LB + RB + Select" }
+              ]
+            },
+            {
+              "key": "gamepad.touchpadButtonCombo",
+              "type": "select",
+              "label": "模拟 PS 触控板按键",
+              "desc": "在无物理触控板的手柄上触发 DS4 / DualSense 触控板按下",
+              "value": "off",
+              "presentation": "sheet",
+              "options": [
+                { "value": "off", "label": "关闭" },
+                { "value": "select-start", "label": "Select + Start" },
+                { "value": "select-l3", "label": "Select + L3" },
+                { "value": "select-r3", "label": "Select + R3" },
+                { "value": "select-down", "label": "Select + ↓" },
+                { "value": "lb-rb-select", "label": "LB + RB + Select" }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "advanced",
+      "label": "高级",
+      "icon": "sliders",
+      "groups": [
+        {
+          "id": "decode",
+          "label": "解码与渲染",
+          "items": [
+            {
+              "key": "video.decoder",
+              "type": "select",
+              "label": "视频解码器",
+              "value": "auto",
+              "presentation": "segment",
+              "options": [
+                { "value": "auto", "label": "自动" },
+                { "value": "hardware", "label": "硬解" },
+                { "value": "software", "label": "软解" }
+              ]
+            },
+            {
+              "key": "video.renderer",
+              "type": "select",
+              "label": "渲染后端（macOS）",
+              "desc": "仅在 macOS 上生效，Windows 上自动忽略",
+              "value": "auto",
+              "presentation": "segment",
+              "options": [
+                { "value": "auto", "label": "自动" },
+                { "value": "vulkan", "label": "Vulkan" },
+                { "value": "metal", "label": "Metal" },
+                { "value": "avsb", "label": "AVSB" }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "network",
+          "label": "网络与内核",
+          "items": [
+            {
+              "key": "network.packetSize",
+              "type": "slider",
+              "label": "视频数据包大小",
+              "desc": "设为 0 表示自动探测（推荐）；VPN 或复杂网络可适当调小",
+              "value": 0,
+              "min": 0,
+              "max": 1392,
+              "step": 32,
+              "unit": "B"
+            },
+            {
+              "key": "network.detectNetworkBlocking",
+              "type": "toggle",
+              "label": "检测网络阻塞",
+              "desc": "串流失败时检测防火墙或运营商端口阻断",
+              "value": true
+            },
+            {
+              "key": "shell.moonlightPath",
+              "type": "text",
+              "label": "Moonlight 内核路径",
+              "desc": "留空则自动使用同目录下的 Moonlight.exe",
+              "value": "",
+              "placeholder": "自动检测 Moonlight.exe",
+              "restartRequired": true
+            }
+          ]
+        },
+        {
+          "id": "maintenance",
+          "label": "维护",
+          "items": [
+            {
+              "key": "action.resetDefaults",
+              "type": "action",
+              "label": "恢复全部默认设置",
+              "desc": "重置所有串流与交互参数，保留已配对主机列表",
+              "buttonLabel": "恢复默认",
+              "actionId": "resetDefaults",
+              "danger": true,
+              "confirm": {
+                "title": "恢复全部默认设置？",
+                "message": "将重置所有串流偏好设置，不影响已配对主机。",
+                "confirmLabel": "恢复默认",
+                "danger": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
