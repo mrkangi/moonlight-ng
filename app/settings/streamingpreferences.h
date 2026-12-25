@@ -118,6 +118,17 @@ public:
     };
     Q_ENUM(CaptureSysKeysMode);
 
+    enum GamepadCombo
+    {
+        GC_OFF,
+        GC_SELECT_START,
+        GC_SELECT_L3,
+        GC_SELECT_R3,
+        GC_SELECT_DPAD_DOWN,
+        GC_LB_RB_SELECT,
+    };
+    Q_ENUM(GamepadCombo);
+
     Q_PROPERTY(int width MEMBER width NOTIFY displayModeChanged)
     Q_PROPERTY(int height MEMBER height NOTIFY displayModeChanged)
     Q_PROPERTY(int fps MEMBER fps NOTIFY displayModeChanged)
@@ -153,6 +164,8 @@ public:
     Q_PROPERTY(bool backgroundGamepad MEMBER backgroundGamepad NOTIFY backgroundGamepadChanged)
     Q_PROPERTY(bool reverseScrollDirection MEMBER reverseScrollDirection NOTIFY reverseScrollDirectionChanged)
     Q_PROPERTY(bool swapFaceButtons MEMBER swapFaceButtons NOTIFY swapFaceButtonsChanged)
+    Q_PROPERTY(GamepadCombo guideButtonCombo MEMBER guideButtonCombo NOTIFY guideButtonComboChanged)
+    Q_PROPERTY(GamepadCombo touchpadButtonCombo MEMBER touchpadButtonCombo NOTIFY touchpadButtonComboChanged)
     Q_PROPERTY(bool keepAwake MEMBER keepAwake NOTIFY keepAwakeChanged)
     Q_PROPERTY(CaptureSysKeysMode captureSysKeysMode MEMBER captureSysKeysMode NOTIFY captureSysKeysModeChanged)
     Q_PROPERTY(Language language MEMBER language NOTIFY languageChanged);
@@ -186,6 +199,8 @@ public:
     bool backgroundGamepad;
     bool reverseScrollDirection;
     bool swapFaceButtons;
+    GamepadCombo guideButtonCombo;
+    GamepadCombo touchpadButtonCombo;
     bool keepAwake;
     int packetSize;
     AudioConfig audioConfig;
@@ -233,6 +248,8 @@ signals:
     void backgroundGamepadChanged();
     void reverseScrollDirectionChanged();
     void swapFaceButtonsChanged();
+    void guideButtonComboChanged();
+    void touchpadButtonComboChanged();
     void captureSysKeysModeChanged();
     void keepAwakeChanged();
     void languageChanged();

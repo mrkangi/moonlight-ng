@@ -48,6 +48,8 @@
 #define SER_BACKGROUNDGAMEPAD "backgroundgamepad"
 #define SER_REVERSESCROLL "reversescroll"
 #define SER_SWAPFACEBUTTONS "swapfacebuttons"
+#define SER_GUIDECOMBO "guidebuttoncombo"
+#define SER_TOUCHPADCOMBO "touchpadbuttoncombo"
 #define SER_CAPTURESYSKEYS "capturesyskeys"
 #define SER_KEEPAWAKE "keepawake"
 #define SER_LANGUAGE "language"
@@ -150,6 +152,10 @@ void StreamingPreferences::reload()
     backgroundGamepad = settings.value(SER_BACKGROUNDGAMEPAD, false).toBool();
     reverseScrollDirection = settings.value(SER_REVERSESCROLL, false).toBool();
     swapFaceButtons = settings.value(SER_SWAPFACEBUTTONS, false).toBool();
+    guideButtonCombo = static_cast<GamepadCombo>(settings.value(SER_GUIDECOMBO,
+                                                 static_cast<int>(GamepadCombo::GC_OFF)).toInt());
+    touchpadButtonCombo = static_cast<GamepadCombo>(settings.value(SER_TOUCHPADCOMBO,
+                                                    static_cast<int>(GamepadCombo::GC_OFF)).toInt());
     keepAwake = settings.value(SER_KEEPAWAKE, true).toBool();
     enableHdr = settings.value(SER_HDR, false).toBool();
     captureSysKeysMode = static_cast<CaptureSysKeysMode>(settings.value(SER_CAPTURESYSKEYS,
@@ -360,6 +366,8 @@ void StreamingPreferences::save()
     settings.setValue(SER_BACKGROUNDGAMEPAD, backgroundGamepad);
     settings.setValue(SER_REVERSESCROLL, reverseScrollDirection);
     settings.setValue(SER_SWAPFACEBUTTONS, swapFaceButtons);
+    settings.setValue(SER_GUIDECOMBO, static_cast<int>(guideButtonCombo));
+    settings.setValue(SER_TOUCHPADCOMBO, static_cast<int>(touchpadButtonCombo));
     settings.setValue(SER_CAPTURESYSKEYS, captureSysKeysMode);
     settings.setValue(SER_KEEPAWAKE, keepAwake);
 }

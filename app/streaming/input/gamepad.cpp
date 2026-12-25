@@ -93,19 +93,54 @@ void SdlInputHandler::releaseAllEmulatedMouseButtons()
     }
 }
 
-static int getGamepadButtons(GamepadState* state)
+static int gamepadComboMask(StreamingPreferences::GamepadCombo combo)
 {
-    // Handle Select+PS as the clickpad button on PS4/5 controllers without a clickpad mapping
+    switch (combo) {
+    case StreamingPreferences::GC_SELECT_START:
+        return BACK_FLAG | PLAY_FLAG;
+    case StreamingPreferences::GC_SELECT_L3:
+        return BACK_FLAG | LS_CLK_FLAG;
+    case StreamingPreferences::GC_SELECT_R3:
+        return BACK_FLAG | RS_CLK_FLAG;
+    case StreamingPreferences::GC_SELECT_DPAD_DOWN:
+        return BACK_FLAG | DOWN_FLAG;
+    case StreamingPreferences::GC_LB_RB_SELECT:
+        return LB_FLAG | RB_FLAG | BACK_FLAG;
+    default:
+        return 0;
+    }
+}
+
+static int getGamepadButtons(GamepadState* state,
+                             StreamingPreferences::GamepadCombo guideCombo,
+                             StreamingPreferences::GamepadCombo touchpadCombo)
+{
     int buttons = state->buttons;
-    if (state->clickpadButtonEmulationEnabled) {
-        if (state->buttons == (BACK_FLAG | SPECIAL_FLAG)) {
-            buttons = TOUCHPAD_FLAG;
-            state->emulatedClickpadButtonDown = true;
-        }
-        else if (state->emulatedClickpadButtonDown) {
-            buttons &= ~TOUCHPAD_FLAG;
-            state->emulatedClickpadButtonDown = false;
-        }
+
+    // Configurable combo -> Guide/PS button (SPECIAL_FLAG)
+    int guideMask = gamepadComboMask(guideCombo);
+    if (guideMask != 0 && state->buttons == guideMask) {
+        buttons = SPECIAL_FLAG;
+        state->emulatedGuideButtonDown = true;
+    }
+    else if (state->emulatedGuideButtonDown) {
+        buttons &= ~SPECIAL_FLAG;
+        state->emulatedGuideButtonDown = false;
+    }
+
+    // Configurable combo -> PS touchpad click (TOUCHPAD_FLAG), or legacy Select+PS
+    int touchpadMask = gamepadComboMask(touchpadCombo);
+    if (touchpadMask != 0 && touchpadMask != guideMask && state->buttons == touchpadMask) {
+        buttons = TOUCHPAD_FLAG;
+        state->emulatedClickpadButtonDown = true;
+    }
+    else if (state->clickpadButtonEmulationEnabled && state->buttons == (BACK_FLAG | SPECIAL_FLAG)) {
+        buttons = TOUCHPAD_FLAG;
+        state->emulatedClickpadButtonDown = true;
+    }
+    else if (state->emulatedClickpadButtonDown) {
+        buttons &= ~TOUCHPAD_FLAG;
+        state->emulatedClickpadButtonDown = false;
     }
 
     return buttons;
@@ -135,7 +170,7 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
 
     if (m_MultiController) {
         if (state->mouseEmulationTimer == 0) {
-            buttons = getGamepadButtons(state);
+            buttons = getGamepadButtons(state, m_GuideButtonCombo, m_TouchpadButtonCombo);
             lt = state->lt;
             rt = state->rt;
             lsX = state->lsX;
@@ -153,7 +188,7 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
             }
 
             if (other->index == state->index) {
-                buttons |= getGamepadButtons(other);
+                buttons |= getGamepadButtons(other, m_GuideButtonCombo, m_TouchpadButtonCombo);
                 lt = qMax(lt, other->lt);
                 rt = qMax(rt, other->rt);
                 mergeStick(lsX, lsY, other->lsX, other->lsY);
@@ -392,7 +427,13 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
             state->lastStartDownTime = SDL_GetTicks();
         }
-        else if (state->mouseEmulationTimer != 0) {
+        if ((m_GuideButtonCombo == StreamingPreferences::GC_SELECT_START ||
+             m_TouchpadButtonCombo == StreamingPreferences::GC_SELECT_START) &&
+            state->buttons == (BACK_FLAG | PLAY_FLAG)) {
+            // Avoid accidentally toggling mouse emulation when long-pressing Select+Start for PS/Guide
+            state->lastStartDownTime = 0;
+        }
+        if (event->button != SDL_CONTROLLER_BUTTON_START && state->mouseEmulationTimer != 0) {
             int emulatedButton = emulatedMouseButtonForControllerButton(event->button);
             if (emulatedButton != 0) {
                 state->emulatedMouseButtons |= (1U << emulatedButton);
@@ -416,7 +457,8 @@ void SdlInputHandler::handleControllerButtonEvent(SDL_ControllerButtonEvent* eve
         state->buttons &= ~k_ButtonMap[event->button];
 
         if (event->button == SDL_CONTROLLER_BUTTON_START) {
-            if (SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
+            if (state->lastStartDownTime != 0 &&
+                SDL_GetTicks() - state->lastStartDownTime > MOUSE_EMULATION_LONG_PRESS_TIME) {
                 if (state->mouseEmulationTimer != 0) {
                     releaseEmulatedMouseButtons(state);
                     SDL_RemoveTimer(state->mouseEmulationTimer);

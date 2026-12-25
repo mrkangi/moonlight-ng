@@ -25,6 +25,7 @@ struct GamepadState {
 
     bool clickpadButtonEmulationEnabled;
     bool emulatedClickpadButtonDown;
+    bool emulatedGuideButtonDown;
 
 #if SDL_VERSION_ATLEAST(2, 0, 14)
     uint16_t gyroReportPeriodMs;
@@ -221,6 +222,8 @@ private:
     bool m_SwapMouseButtons;
     bool m_ReverseScrollDirection;
     bool m_SwapFaceButtons;
+    StreamingPreferences::GamepadCombo m_GuideButtonCombo;
+    StreamingPreferences::GamepadCombo m_TouchpadButtonCombo;
 
     bool m_NeedsManualCaptureOnLeave;
     bool m_MouseWasInVideoRegion;

@@ -393,6 +393,43 @@ export function buildSettingsRows(
         onToggle: (swapFaceButtons) => onUpdatePrefs({ swapFaceButtons }),
       },
       {
+        id: 'guideButtonCombo',
+        group: '控制器',
+        label: '模拟 PS / Guide 键',
+        desc: '无 PS 键时组合触发；长按不会误开鼠标模式',
+        kind: 'segment',
+        value: prefs.guideButtonCombo,
+        options: [
+          { value: 'off', label: '关闭' },
+          { value: 'select-start', label: 'Sel+Start' },
+          { value: 'select-l3', label: 'Sel+L3' },
+          { value: 'select-r3', label: 'Sel+R3' },
+          { value: 'lb-rb-select', label: 'LB+RB+Sel' },
+        ],
+        onSelect: (v) =>
+          onUpdatePrefs({ guideButtonCombo: v as StreamPrefs['guideButtonCombo'] }),
+      },
+      {
+        id: 'touchpadButtonCombo',
+        group: '控制器',
+        label: '模拟 PS 触控板按键',
+        desc:
+          prefs.touchpadButtonCombo !== 'off' &&
+          prefs.touchpadButtonCombo === prefs.guideButtonCombo
+            ? '与模拟 PS 键组合冲突，将优先触发 PS 键'
+            : '同时按住模拟触控板点击，不影响退出组合键',
+        kind: 'segment',
+        value: prefs.touchpadButtonCombo,
+        options: [
+          { value: 'off', label: '关闭' },
+          { value: 'select-r3', label: 'Sel+R3' },
+          { value: 'select-l3', label: 'Sel+L3' },
+          { value: 'select-down', label: 'Sel+下' },
+        ],
+        onSelect: (v) =>
+          onUpdatePrefs({ touchpadButtonCombo: v as StreamPrefs['touchpadButtonCombo'] }),
+      },
+      {
         id: 'backgroundGamepad',
         group: '控制器',
         label: '后台响应手柄输入',

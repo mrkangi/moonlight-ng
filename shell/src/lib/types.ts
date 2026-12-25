@@ -9,6 +9,14 @@ export type SettingsCatId =
   | 'gamepad'
   | 'advanced';
 
+export type GamepadComboId =
+  | 'off'
+  | 'select-start'
+  | 'select-l3'
+  | 'select-r3'
+  | 'select-down'
+  | 'lb-rb-select';
+
 export interface StreamPrefs {
   width: number;
   height: number;
@@ -33,6 +41,8 @@ export interface StreamPrefs {
   captureSystemKeys: 'never' | 'fullscreen' | 'always';
   multiController: boolean;
   swapFaceButtons: boolean;
+  guideButtonCombo: GamepadComboId;
+  touchpadButtonCombo: GamepadComboId;
   backgroundGamepad: boolean;
   keepAwake: boolean;
   performanceOverlay: boolean;

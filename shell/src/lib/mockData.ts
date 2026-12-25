@@ -92,6 +92,8 @@ export const DEFAULT_PREFS: StreamPrefs = {
   captureSystemKeys: 'fullscreen',
   multiController: true,
   swapFaceButtons: false,
+  guideButtonCombo: 'off',
+  touchpadButtonCombo: 'off',
   backgroundGamepad: false,
   keepAwake: true,
   performanceOverlay: false,

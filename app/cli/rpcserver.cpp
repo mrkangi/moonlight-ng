@@ -227,6 +227,18 @@ QJsonObject Server::serializePrefs() const
     obj["reverseScroll"] = p->reverseScrollDirection;
     obj["multiController"] = p->multiController;
     obj["swapFaceButtons"] = p->swapFaceButtons;
+    auto comboToStr = [](StreamingPreferences::GamepadCombo c) -> const char* {
+        switch (c) {
+        case StreamingPreferences::GC_SELECT_START: return "select-start";
+        case StreamingPreferences::GC_SELECT_L3: return "select-l3";
+        case StreamingPreferences::GC_SELECT_R3: return "select-r3";
+        case StreamingPreferences::GC_SELECT_DPAD_DOWN: return "select-down";
+        case StreamingPreferences::GC_LB_RB_SELECT: return "lb-rb-select";
+        default: return "off";
+        }
+    };
+    obj["guideButtonCombo"] = comboToStr(p->guideButtonCombo);
+    obj["touchpadButtonCombo"] = comboToStr(p->touchpadButtonCombo);
     obj["backgroundGamepad"] = p->backgroundGamepad;
     obj["keepAwake"] = p->keepAwake;
     obj["performanceOverlay"] = p->showPerformanceOverlay;
@@ -289,6 +301,16 @@ void Server::applyPrefsPatch(const QJsonObject& patch)
     if (patch.contains("reverseScroll")) p->reverseScrollDirection = patch["reverseScroll"].toBool(p->reverseScrollDirection);
     if (patch.contains("multiController")) p->multiController = patch["multiController"].toBool(p->multiController);
     if (patch.contains("swapFaceButtons")) p->swapFaceButtons = patch["swapFaceButtons"].toBool(p->swapFaceButtons);
+    auto strToCombo = [](const QString& s) {
+        if (s == "select-start") return StreamingPreferences::GC_SELECT_START;
+        if (s == "select-l3") return StreamingPreferences::GC_SELECT_L3;
+        if (s == "select-r3") return StreamingPreferences::GC_SELECT_R3;
+        if (s == "select-down") return StreamingPreferences::GC_SELECT_DPAD_DOWN;
+        if (s == "lb-rb-select") return StreamingPreferences::GC_LB_RB_SELECT;
+        return StreamingPreferences::GC_OFF;
+    };
+    if (patch.contains("guideButtonCombo")) p->guideButtonCombo = strToCombo(patch["guideButtonCombo"].toString());
+    if (patch.contains("touchpadButtonCombo")) p->touchpadButtonCombo = strToCombo(patch["touchpadButtonCombo"].toString());
     if (patch.contains("backgroundGamepad")) p->backgroundGamepad = patch["backgroundGamepad"].toBool(p->backgroundGamepad);
     if (patch.contains("keepAwake")) p->keepAwake = patch["keepAwake"].toBool(p->keepAwake);
     if (patch.contains("performanceOverlay")) p->showPerformanceOverlay = patch["performanceOverlay"].toBool(p->showPerformanceOverlay);
