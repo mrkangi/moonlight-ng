@@ -102,8 +102,14 @@ fn save_ps_wake_map(app: &AppHandle, map: &serde_json::Map<String, Value>) -> Re
 }
 
 fn ps_wake_public_entry(entry: &Value) -> Value {
+    let can_sleep = entry
+        .get("rpKeyHex")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
     json!({
         "registered": true,
+        "canSleep": can_sleep,
         "host": entry.get("host").and_then(|v| v.as_str()).unwrap_or(""),
         "nickname": entry.get("nickname").and_then(|v| v.as_str()).unwrap_or(""),
         "mac": entry.get("mac").and_then(|v| v.as_str()).unwrap_or(""),
@@ -488,6 +494,52 @@ async fn ps_wake_wakeup(
 }
 
 #[tauri::command]
+async fn ps_wake_sleep(
+    app: AppHandle,
+    host_id: String,
+    host: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let map = load_ps_wake_map(&app)?;
+        let entry = map
+            .get(&host_id)
+            .ok_or_else(|| "此主机尚未绑定 PS5 唤醒凭据".to_string())?;
+        let reg_plain = entry
+            .get("registKeyPlaintext")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "缺少 PS5 注册凭据，请重新 PIN 绑定".to_string())?;
+        let rp_key_hex = entry
+            .get("rpKeyHex")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "当前绑定不含待机凭据（rp_key），请使用 PIN 重新绑定".to_string())?;
+        let rp_key = ps_wake::parse_rp_key_hex(rp_key_hex)?;
+        let target = host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                entry
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .ok_or_else(|| "缺少 PS5 IP 地址".to_string())?
+            .to_string();
+        let ms = timeout_ms.unwrap_or(8000).clamp(1500, 15000);
+        ps_wake::sleep(&target, reg_plain, &rp_key, Duration::from_millis(ms))?;
+        Ok(json!({ "ok": true, "target": target }))
+    })
+    .await
+    .map_err(|e| format!("PS5 待机任务异常: {e}"))?
+}
+
+#[tauri::command]
 fn ps_wake_remove(app: AppHandle, host_id: String) -> Result<Value, String> {
     let mut map = load_ps_wake_map(&app)?;
     map.remove(&host_id);
@@ -577,6 +629,7 @@ pub fn run() {
             ps_wake_register,
             ps_wake_import_key,
             ps_wake_wakeup,
+            ps_wake_sleep,
             ps_wake_remove,
         ])
         .on_window_event(|window, event| {
