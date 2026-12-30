@@ -1,0 +1,671 @@
+//! Lightweight PS5 Remote Play control module:
+//! - UDP 9302 DDP discovery (SRCH) & wakeup (WAKEUP)
+//! - TCP 9295 registration (/sie/ps5/rp/sess/rgst) to obtain `rp_regist_key`
+//! - Zero libchiaki / OpenSSL / Opus dependency (stays pure GPLv3 compatible)
+//!
+//! To enable in `Cargo.toml` when building on Windows:
+//!   aes = "0.8"
+//!   cfb-mode = "0.8"
+//!   sha2 = "0.10"
+//!   hmac = "0.12"
+//!   base64 = "0.22"
+//!   getrandom = "0.2"
+//!   # Optional (Windows chiaki-ng registry import):
+//!   # winreg = "0.52"
+//!
+//! Run unit tests with: `cargo test ps_wake`
+
+use aes::cipher::{AsyncStreamCipher, KeyIvInit};
+use aes::Aes128;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::Sha256;
+use std::collections::BTreeMap;
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub const PS5_DDP_PORT: u16 = 9302;
+pub const PS5_DDP_VERSION: &str = "00030010";
+pub const PS4_DDP_PORT: u16 = 987;
+pub const PS4_DDP_VERSION: &str = "00020020";
+pub const REGIST_PORT: u16 = 9295;
+
+const CLIENT_TYPE_MODERN: &str =
+    "dabfa2ec873de5839bee8d3f4c0239c4282c07c25c6077a2931afcf0adc0d34f";
+
+const PS5_KEYS_0: [u8; 512] = [
+    0x24, 0xd8, 0xc2, 0x69, 0x4c, 0x67, 0x78, 0x71, 0xee, 0x31, 0xbd, 0x2b, 0x83, 0xb2, 0x1d, 0x61,
+    0xc9, 0xa7, 0x8e, 0xed, 0x9a, 0xd3, 0x6a, 0x6b, 0x5c, 0xc8, 0x35, 0x79, 0xa7, 0x24, 0xe2, 0x17,
+    0x06, 0x60, 0x2e, 0xdf, 0xf4, 0xdb, 0x27, 0x10, 0x55, 0xd9, 0xea, 0x16, 0x4e, 0x90, 0x0c, 0xbf,
+    0x40, 0x6f, 0x54, 0xa5, 0x31, 0x70, 0x2d, 0x5d, 0x1e, 0x27, 0xdf, 0x37, 0x40, 0xba, 0x9d, 0x5d,
+    0xff, 0xe1, 0x05, 0x70, 0x80, 0xd4, 0xb7, 0xc2, 0x96, 0x7f, 0x2f, 0x42, 0xeb, 0x5a, 0x08, 0xde,
+    0xc1, 0xb5, 0x52, 0x15, 0xf6, 0xb5, 0xf2, 0xd9, 0x69, 0xa5, 0xc7, 0xc4, 0x7f, 0x46, 0x64, 0xa4,
+    0xfd, 0x46, 0x98, 0xa7, 0xe1, 0x2a, 0x8e, 0x6f, 0xaf, 0x65, 0x42, 0x28, 0xb9, 0xc2, 0x6f, 0x3e,
+    0xe3, 0xe4, 0x4e, 0xe4, 0x5b, 0x9d, 0x60, 0x10, 0xb8, 0x5a, 0xb0, 0x7d, 0x04, 0x0c, 0x4c, 0x24,
+    0x78, 0xbd, 0xb8, 0xba, 0xdb, 0x8f, 0xe3, 0xa0, 0x75, 0x6d, 0x28, 0xc2, 0x33, 0x5b, 0x32, 0x83,
+    0xdd, 0x51, 0xb0, 0xa5, 0x8d, 0x09, 0x66, 0xe4, 0x5c, 0xb8, 0x70, 0x0b, 0xe6, 0x82, 0x14, 0xb6,
+    0xd2, 0xb0, 0xc2, 0xe0, 0x55, 0xf3, 0x84, 0xad, 0x9d, 0x3a, 0xf8, 0x77, 0xf5, 0x9d, 0x9a, 0xa9,
+    0x7d, 0xf1, 0x45, 0x1b, 0x9b, 0x55, 0x25, 0xd8, 0xc1, 0xff, 0x03, 0xa5, 0x48, 0x0b, 0x1b, 0x19,
+    0x0c, 0xbd, 0xe0, 0xcd, 0x48, 0xf3, 0x2c, 0x99, 0x19, 0xd6, 0xb8, 0xbb, 0xd6, 0x35, 0x43, 0x6f,
+    0x71, 0xe3, 0xef, 0x3e, 0x97, 0xb8, 0xe9, 0x40, 0xa8, 0x47, 0xe0, 0xe0, 0x01, 0x16, 0x9d, 0xa7,
+    0xe5, 0x94, 0x4b, 0x1d, 0xd2, 0x80, 0xa2, 0x7f, 0xf2, 0x98, 0x10, 0x38, 0x0d, 0xb8, 0x56, 0xc3,
+    0x7a, 0x4b, 0x4c, 0x85, 0xec, 0x2f, 0x23, 0x89, 0xaf, 0xd5, 0xba, 0x9a, 0xad, 0xb0, 0x61, 0x9c,
+    0x51, 0xb4, 0x6d, 0x02, 0x49, 0x26, 0xa4, 0x34, 0x84, 0x20, 0x35, 0x30, 0x23, 0x0a, 0x47, 0x14,
+    0x32, 0x1a, 0x96, 0x0e, 0xe8, 0x0f, 0x96, 0x96, 0xd4, 0xba, 0x68, 0x3a, 0x67, 0x15, 0x74, 0xe0,
+    0xd6, 0x60, 0x4c, 0x68, 0x50, 0x73, 0x14, 0x2f, 0x11, 0x59, 0xac, 0xc8, 0x32, 0xd1, 0xdb, 0x4c,
+    0x8a, 0x94, 0x75, 0x33, 0x61, 0xd1, 0xd4, 0xfd, 0xaa, 0x6a, 0x61, 0x68, 0xd8, 0xae, 0x31, 0x4f,
+    0xb8, 0x07, 0x7b, 0x27, 0x0f, 0xf9, 0x0b, 0xb0, 0xc2, 0x64, 0xb3, 0x72, 0xea, 0x8b, 0x87, 0x40,
+    0x09, 0xb4, 0x82, 0xb4, 0xad, 0x76, 0xf9, 0x36, 0x05, 0x60, 0x89, 0xc8, 0x20, 0xeb, 0xa5, 0xf1,
+    0x51, 0x0b, 0x27, 0xa7, 0xf0, 0x76, 0x84, 0x96, 0xeb, 0xb1, 0x2e, 0xc2, 0x85, 0x28, 0xbc, 0x48,
+    0x34, 0xd4, 0x01, 0x8d, 0x5b, 0x25, 0x54, 0xe0, 0xc4, 0x4f, 0xa0, 0xfa, 0x99, 0x8d, 0x6d, 0x7a,
+    0x64, 0xb1, 0xa9, 0x5d, 0xa4, 0xf9, 0xf5, 0x22, 0xeb, 0x9a, 0xf4, 0xa8, 0x7a, 0x78, 0x4b, 0x7f,
+    0xe2, 0x8b, 0x04, 0x50, 0x43, 0x7d, 0x26, 0x2d, 0x19, 0x98, 0x38, 0x6a, 0x4f, 0x2d, 0x30, 0x15,
+    0x2e, 0x4f, 0xcd, 0xb9, 0xce, 0x9e, 0x8d, 0x12, 0xc9, 0xfe, 0x33, 0x8b, 0x84, 0xce, 0x5b, 0x40,
+    0xe3, 0x7f, 0x72, 0x6d, 0x6c, 0x8a, 0x6a, 0x9e, 0x54, 0xf1, 0xe3, 0x64, 0x5d, 0x6e, 0x7f, 0xac,
+    0x1a, 0xe7, 0xf7, 0xfa, 0x00, 0x22, 0xed, 0x2b, 0x23, 0xfa, 0x58, 0xc5, 0xeb, 0x44, 0x92, 0x5d,
+    0xcc, 0xaa, 0x82, 0x9f, 0x23, 0xfb, 0xa6, 0xc9, 0x65, 0x2a, 0xe0, 0x79, 0x12, 0x65, 0x2c, 0x34,
+    0xc5, 0x23, 0x16, 0xc9, 0xcc, 0x05, 0x30, 0xf3, 0x96, 0x0b, 0x90, 0x67, 0x1a, 0xa7, 0x69, 0x4c,
+    0x3e, 0x43, 0x24, 0x9d, 0x4e, 0x68, 0xbd, 0x8b, 0x75, 0x6e, 0x9d, 0x07, 0x6f, 0x1a, 0x6a, 0xba,
+];
+
+const PS5_KEYS_1: [u8; 512] = [
+    0x79, 0x4d, 0x78, 0x30, 0xfe, 0x10, 0x52, 0x4c, 0xa8, 0x90, 0x5b, 0x9a, 0x7e, 0x5f, 0xd3, 0xe1,
+    0x13, 0xe0, 0xf1, 0x0f, 0xa3, 0xe7, 0xbb, 0x45, 0x7f, 0xdc, 0x8e, 0xd5, 0xf1, 0x04, 0x5c, 0x78,
+    0x51, 0xef, 0xf8, 0x65, 0x59, 0x03, 0x39, 0x84, 0x37, 0xae, 0x59, 0xdf, 0x23, 0xb6, 0x60, 0x34,
+    0xe6, 0x4b, 0xe2, 0xf5, 0x4c, 0x13, 0xc6, 0xda, 0xf9, 0xfd, 0xb3, 0x65, 0x84, 0xd6, 0x45, 0xec,
+    0x2c, 0x00, 0xf2, 0xed, 0xdc, 0xcb, 0x93, 0x6e, 0x61, 0x46, 0xe5, 0xd6, 0x01, 0x94, 0xee, 0x78,
+    0x85, 0x0e, 0x68, 0x5e, 0xb5, 0x5b, 0xcd, 0xd3, 0x63, 0x41, 0xfc, 0x81, 0x43, 0x1c, 0x6f, 0x7c,
+    0xba, 0xe8, 0xbd, 0x86, 0x31, 0xd5, 0x70, 0x7f, 0xb5, 0x4a, 0x90, 0x3e, 0x84, 0xe1, 0x71, 0xe0,
+    0x02, 0x99, 0xf4, 0x71, 0xe7, 0x02, 0xed, 0x36, 0xaf, 0xde, 0x56, 0xc2, 0x90, 0xe0, 0xae, 0xc2,
+    0xf9, 0xaf, 0x53, 0xc6, 0xd8, 0x62, 0x16, 0x32, 0x27, 0xfb, 0x6e, 0x9b, 0x48, 0xc6, 0xea, 0xff,
+    0x6f, 0x78, 0x02, 0x22, 0x98, 0x2c, 0x1f, 0xbf, 0xb0, 0x8e, 0xa9, 0x39, 0xbc, 0xdf, 0x17, 0xde,
+    0xd7, 0x0e, 0xe1, 0x7a, 0x01, 0x0e, 0xc3, 0x87, 0xfc, 0xaa, 0xe4, 0x6b, 0x0f, 0x5b, 0x0a, 0xf1,
+    0x18, 0x19, 0x8a, 0xe5, 0x2c, 0x36, 0x9b, 0x40, 0x30, 0x99, 0x24, 0x94, 0x48, 0xd7, 0x47, 0xb2,
+    0xaf, 0x6b, 0x8c, 0x40, 0x9e, 0x4d, 0x6d, 0x34, 0x07, 0xc1, 0x26, 0x2f, 0xbb, 0x14, 0xf7, 0xbc,
+    0x36, 0x52, 0xbd, 0x84, 0xfe, 0x4a, 0x9a, 0xf4, 0x8a, 0xdb, 0x34, 0x89, 0xaa, 0xf1, 0x0d, 0x94,
+    0x0b, 0x92, 0xf4, 0x1c, 0xe4, 0x6c, 0x79, 0x2d, 0x6e, 0xc0, 0x19, 0x0a, 0xd5, 0x55, 0x94, 0x14,
+    0x05, 0x13, 0xc2, 0x62, 0x23, 0xb3, 0xd4, 0x26, 0xc4, 0x44, 0x56, 0x7a, 0xcd, 0x1c, 0xea, 0xd4,
+    0x74, 0xb9, 0x36, 0x40, 0x9f, 0x08, 0xfb, 0x49, 0x62, 0x05, 0x92, 0x98, 0xad, 0x1d, 0x9f, 0x8a,
+    0x76, 0x8b, 0xd4, 0x0f, 0x21, 0x40, 0x76, 0xb6, 0x16, 0x91, 0x45, 0x93, 0x66, 0xcc, 0x12, 0xea,
+    0x4d, 0xf4, 0x09, 0xe2, 0xac, 0x33, 0xd0, 0x6f, 0x43, 0x51, 0x07, 0x3e, 0xd7, 0x95, 0x2c, 0x1e,
+    0x1f, 0x0c, 0x24, 0xb3, 0x0e, 0x3a, 0xef, 0x95, 0xf5, 0xeb, 0x77, 0xdd, 0x20, 0xf2, 0x35, 0x98,
+    0xf2, 0xae, 0xa9, 0x66, 0xe6, 0x13, 0xef, 0x5d, 0x3a, 0x2d, 0x66, 0xed, 0xe2, 0x1e, 0xe9, 0x32,
+    0x4a, 0x40, 0xbf, 0x37, 0xc6, 0x70, 0x29, 0xd9, 0x8c, 0xa1, 0x61, 0x4a, 0x29, 0x3d, 0xc7, 0x55,
+    0x9c, 0x94, 0x9e, 0xc9, 0x11, 0x45, 0x10, 0x28, 0xa7, 0x27, 0xd1, 0xd3, 0xd0, 0x84, 0x79, 0xc7,
+    0xa9, 0xb0, 0xf6, 0xaf, 0x45, 0x8c, 0x3c, 0xd4, 0xdf, 0x3b, 0xf7, 0x0d, 0xa2, 0x4f, 0x13, 0x97,
+    0x78, 0x27, 0xf0, 0x48, 0xc0, 0xa5, 0xab, 0x83, 0x01, 0x05, 0xd0, 0x12, 0xd7, 0x1e, 0x12, 0x3a,
+    0x4e, 0x98, 0x77, 0xae, 0xba, 0xb1, 0x4e, 0xb5, 0x3b, 0x59, 0xca, 0x6d, 0xa5, 0x11, 0x80, 0x91,
+    0x9c, 0x07, 0x69, 0x59, 0x5a, 0x53, 0x70, 0x7c, 0x95, 0x97, 0x11, 0x6d, 0x66, 0x8d, 0xa3, 0xbd,
+    0xbb, 0x2d, 0xb0, 0xbf, 0x9b, 0x10, 0xcb, 0xc7, 0x0f, 0x5b, 0x7e, 0x67, 0xe2, 0xb0, 0x4b, 0xba,
+    0x10, 0x12, 0xb9, 0xbc, 0x97, 0xfd, 0x48, 0xe4, 0x8a, 0xc1, 0x0f, 0xa1, 0x30, 0x9d, 0x56, 0x20,
+    0x24, 0x1a, 0x7d, 0x5b, 0xa0, 0xb4, 0xbe, 0x9d, 0x38, 0x4f, 0xb4, 0x56, 0xa8, 0x4d, 0x13, 0x7c,
+    0x44, 0xe8, 0x84, 0x97, 0xeb, 0x78, 0x2c, 0x52, 0x85, 0xe4, 0xa2, 0xf6, 0xf3, 0xd9, 0x71, 0x9e,
+    0xee, 0xb8, 0x11, 0x47, 0xfb, 0xa9, 0x1b, 0xc7, 0x40, 0xc6, 0xe1, 0x19, 0x6d, 0x50, 0xa1, 0x2a,
+];
+
+const HMAC_KEY_PS5: [u8; 16] = [
+    0x46, 0x46, 0x87, 0xb3, 0x49, 0xca, 0x8c, 0xe8, 0x59, 0xc5, 0x27, 0x0f, 0x5d, 0x7a, 0x69, 0xd6,
+];
+
+type HmacSha256 = Hmac<Sha256>;
+type Aes128CfbEnc = cfb_mode::Encryptor<Aes128>;
+type Aes128CfbDec = cfb_mode::Decryptor<Aes128>;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DdpHost {
+    pub ip: String,
+    pub status_code: Option<u16>,
+    pub status_reason: String,
+    /// "awake", "standby", or "unknown"
+    pub state: String,
+    pub host_id: Option<String>,
+    pub host_name: Option<String>,
+    pub host_type: Option<String>,
+    pub system_version: Option<String>,
+    pub running_app_name: Option<String>,
+    pub headers: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegistrationResult {
+    pub host: String,
+    pub nickname: Option<String>,
+    pub regist_key_plaintext: String,
+    pub user_credential: u64,
+    pub rp_key_hex: Option<String>,
+    pub rp_key_type: Option<String>,
+    pub mac: Option<String>,
+    pub account_id_b64: String,
+    pub registered_at: u64,
+}
+
+pub fn format_search_packet(protocol_version: &str) -> Vec<u8> {
+    format!("SRCH * HTTP/1.1\ndevice-discovery-protocol-version:{protocol_version}\n\0")
+        .into_bytes()
+}
+
+pub fn format_wakeup_packet(user_credential: u64, protocol_version: &str) -> Vec<u8> {
+    format!(
+        concat!(
+            "WAKEUP * HTTP/1.1\n",
+            "client-type:vr\n",
+            "auth-type:R\n",
+            "model:w\n",
+            "app-type:r\n",
+            "user-credential:{cred}\n",
+            "device-discovery-protocol-version:{ver}\n\0",
+        ),
+        cred = user_credential,
+        ver = protocol_version
+    )
+    .into_bytes()
+}
+
+pub fn parse_regist_key_to_credential(regist_key_hex: &str) -> Result<u64, String> {
+    let cleaned = regist_key_hex
+        .trim()
+        .to_ascii_lowercase()
+        .replace([':', ' '], "");
+    let stripped = cleaned.strip_prefix("0x").unwrap_or(&cleaned);
+    if stripped.is_empty() || stripped.len() > 16 {
+        return Err(format!("invalid regist key hex length: {}", stripped.len()));
+    }
+    u64::from_str_radix(stripped, 16).map_err(|e| format!("invalid regist key hex: {e}"))
+}
+
+pub fn parse_ddp_response(raw: &[u8], sender_ip: &str) -> DdpHost {
+    let end = raw.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let text = String::from_utf8_lossy(&raw[..end]);
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+
+    let mut status_code = None;
+    let mut status_reason = String::new();
+    if let Some(status_line) = lines.next() {
+        let mut parts = status_line.splitn(3, char::is_whitespace);
+        let proto = parts.next().unwrap_or("");
+        if proto.to_ascii_uppercase().starts_with("HTTP/") {
+            if let Some(code_s) = parts.next() {
+                status_code = code_s.parse::<u16>().ok();
+            }
+            if let Some(reason) = parts.next() {
+                status_reason = reason.trim().to_string();
+            }
+        }
+    }
+
+    let mut headers = BTreeMap::new();
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
+    let state = match status_code {
+        Some(200) => "awake",
+        Some(620) => "standby",
+        _ => "unknown",
+    }
+    .to_string();
+
+    DdpHost {
+        ip: sender_ip.to_string(),
+        status_code,
+        status_reason,
+        state,
+        host_id: headers.get("host-id").cloned(),
+        host_name: headers.get("host-name").cloned(),
+        host_type: headers.get("host-type").cloned(),
+        system_version: headers.get("system-version").cloned(),
+        running_app_name: headers.get("running-app-name").cloned(),
+        headers,
+    }
+}
+
+pub fn search(host: Option<&str>, timeout: Duration, ps4: bool) -> Result<Vec<DdpHost>, String> {
+    let (port, ver) = if ps4 {
+        (PS4_DDP_PORT, PS4_DDP_VERSION)
+    } else {
+        (PS5_DDP_PORT, PS5_DDP_VERSION)
+    };
+    let packet = format_search_packet(ver);
+    let target_ip = host.unwrap_or("255.255.255.255");
+    let target: SocketAddr = format!("{target_ip}:{port}")
+        .parse()
+        .map_err(|e| format!("invalid target address: {e}"))?;
+
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("udp bind failed: {e}"))?;
+    sock.set_broadcast(true)
+        .map_err(|e| format!("set_broadcast failed: {e}"))?;
+    sock.set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|e| format!("set_read_timeout failed: {e}"))?;
+    sock.send_to(&packet, target)
+        .map_err(|e| format!("udp send failed: {e}"))?;
+
+    let mut found: BTreeMap<String, DdpHost> = BTreeMap::new();
+    let deadline = Instant::now() + timeout;
+    let mut buf = [0u8; 4096];
+    while Instant::now() < deadline {
+        match sock.recv_from(&mut buf) {
+            Ok((n, addr)) => {
+                let ip = addr.ip().to_string();
+                let parsed = parse_ddp_response(&buf[..n], &ip);
+                let key = parsed.host_id.clone().unwrap_or(ip);
+                found.insert(key, parsed);
+                if host.is_some() {
+                    break;
+                }
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(e) => return Err(format!("udp recv failed: {e}")),
+        }
+    }
+    Ok(found.into_values().collect())
+}
+
+pub fn wakeup(
+    host: &str,
+    user_credential: u64,
+    ps4: bool,
+    repeat: u32,
+    interval: Duration,
+) -> Result<(), String> {
+    let (port, ver) = if ps4 {
+        (PS4_DDP_PORT, PS4_DDP_VERSION)
+    } else {
+        (PS5_DDP_PORT, PS5_DDP_VERSION)
+    };
+    let packet = format_wakeup_packet(user_credential, ver);
+    let target: SocketAddr = format!("{}:{port}", host.trim())
+        .parse()
+        .map_err(|e| format!("invalid target address: {e}"))?;
+
+    let sock = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("udp bind failed: {e}"))?;
+    sock.set_broadcast(true)
+        .map_err(|e| format!("set_broadcast failed: {e}"))?;
+
+    let count = repeat.max(1);
+    for i in 0..count {
+        sock.send_to(&packet, target)
+            .map_err(|e| format!("wakeup send failed: {e}"))?;
+        if i + 1 < count && !interval.is_zero() {
+            std::thread::sleep(interval);
+        }
+    }
+    Ok(())
+}
+
+pub fn derive_regist_bright(key_0_off: usize, pin: u32) -> Result<[u8; 16], String> {
+    if key_0_off >= 0x20 {
+        return Err(format!("key_0_off out of range: {key_0_off}"));
+    }
+    let mut bright = [0u8; 16];
+    for i in 0..16 {
+        bright[i] = PS5_KEYS_0[i * 0x20 + key_0_off];
+    }
+    let pin_be = pin.to_be_bytes();
+    for j in 0..4 {
+        bright[0x0c + j] ^= pin_be[j];
+    }
+    Ok(bright)
+}
+
+pub fn derive_aeropause(key_1_off: usize, ambassador: &[u8; 16]) -> Result<[u8; 16], String> {
+    if key_1_off >= 0x20 {
+        return Err(format!("key_1_off out of range: {key_1_off}"));
+    }
+    let mut out = [0u8; 16];
+    let wurzelbert: u8 = (-0x2di8) as u8; // 0xd3
+    for i in 0..16 {
+        let k = PS5_KEYS_1[i * 0x20 + key_1_off];
+        out[i] = (ambassador[i] ^ k)
+            .wrapping_add(wurzelbert)
+            .wrapping_add(i as u8);
+    }
+    Ok(out)
+}
+
+pub fn encode_psn_account_id_from_decimal(numeric_user_id: &str) -> Result<String, String> {
+    let val: u64 = numeric_user_id
+        .trim()
+        .parse()
+        .map_err(|e| format!("invalid PSN numeric user id: {e}"))?;
+    Ok(BASE64.encode(val.to_le_bytes()))
+}
+
+pub fn derive_iv(ambassador: &[u8; 16], counter: u64) -> [u8; 16] {
+    let mut mac = HmacSha256::new_from_slice(&HMAC_KEY_PS5).expect("valid HMAC key size");
+    mac.update(ambassador);
+    mac.update(&counter.to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let mut iv = [0u8; 16];
+    iv.copy_from_slice(&digest[..16]);
+    iv
+}
+
+pub fn aes_128_cfb_encrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Vec<u8> {
+    let mut buf = data.to_vec();
+    let cipher = Aes128CfbEnc::new(key.into(), iv.into());
+    cipher.encrypt(&mut buf);
+    buf
+}
+
+pub fn aes_128_cfb_decrypt(data: &[u8], key: &[u8; 16], iv: &[u8; 16]) -> Vec<u8> {
+    let mut buf = data.to_vec();
+    let cipher = Aes128CfbDec::new(key.into(), iv.into());
+    cipher.decrypt(&mut buf);
+    buf
+}
+
+pub fn build_regist_request(
+    account_id_b64: &str,
+    pin: u32,
+    ambassador: &[u8; 16],
+    prefix: &[u8; 0x1e0],
+) -> Result<(Vec<u8>, [u8; 16], [u8; 16]), String> {
+    let mut buf = *prefix;
+    let key_0_off = (buf[0x18d] & 0x1f) as usize;
+    let key_1_off = (buf[0] >> 3) as usize;
+
+    let bright = derive_regist_bright(key_0_off, pin)?;
+    let aeropause = derive_aeropause(key_1_off, ambassador)?;
+    buf[0xc7..0xcf].copy_from_slice(&aeropause[8..16]);
+    buf[0x191..0x199].copy_from_slice(&aeropause[0..8]);
+
+    let inner = format!("Client-Type: {CLIENT_TYPE_MODERN}\r\nNp-AccountId: {account_id_b64}\r\n");
+    let iv = derive_iv(ambassador, 0);
+    let enc_inner = aes_128_cfb_encrypt(inner.as_bytes(), &bright, &iv);
+    let payload_len = buf.len() + enc_inner.len();
+
+    let header = format!(
+        concat!(
+            "POST /sie/ps5/rp/sess/rgst HTTP/1.1\r\n HTTP/1.1\r\n",
+            "HOST: 10.0.2.15\r\n",
+            "User-Agent: remoteplay Windows\r\n",
+            "Connection: close\r\n",
+            "Content-Length: {len}\r\n",
+            "RP-Version: 1.0\r\n\r\n",
+        ),
+        len = payload_len
+    );
+
+    let mut req = Vec::with_capacity(header.len() + payload_len);
+    req.extend_from_slice(header.as_bytes());
+    req.extend_from_slice(&buf);
+    req.extend_from_slice(&enc_inner);
+    Ok((req, bright, iv))
+}
+
+fn parse_headers(raw: &str) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for line in raw.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            map.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    map
+}
+
+fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, String> {
+    let s = hex.trim();
+    if s.len() % 2 != 0 {
+        return Err("odd hex length".into());
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|e| format!("invalid hex: {e}")))
+        .collect()
+}
+
+pub fn parse_regist_payload(
+    host: &str,
+    account_id_b64: &str,
+    plaintext: &[u8],
+) -> Result<RegistrationResult, String> {
+    let text = String::from_utf8_lossy(plaintext);
+    let headers = parse_headers(&text);
+    let reg_hex = headers
+        .get("ps5-registkey")
+        .ok_or_else(|| "PS5 registration response missing PS5-RegistKey".to_string())?;
+    let reg_bytes = hex_to_bytes(reg_hex)?;
+    let nul_pos = reg_bytes.iter().position(|&b| b == 0).unwrap_or(reg_bytes.len());
+    let reg_plain = String::from_utf8_lossy(&reg_bytes[..nul_pos]).trim().to_string();
+    let user_credential = parse_regist_key_to_credential(&reg_plain)?;
+
+    let mac = headers.get("ps5-mac").and_then(|m| {
+        if m.len() == 12 {
+            Some(
+                (0..12)
+                    .step_by(2)
+                    .map(|i| m[i..i + 2].to_ascii_uppercase())
+                    .collect::<Vec<_>>()
+                    .join(":"),
+            )
+        } else {
+            None
+        }
+    });
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    Ok(RegistrationResult {
+        host: host.to_string(),
+        nickname: headers.get("ps5-nickname").cloned(),
+        regist_key_plaintext: reg_plain,
+        user_credential,
+        rp_key_hex: headers.get("rp-key").cloned(),
+        rp_key_type: headers.get("rp-keytype").cloned(),
+        mac,
+        account_id_b64: account_id_b64.to_string(),
+        registered_at: now,
+    })
+}
+
+pub fn register(
+    host: &str,
+    pin_str: &str,
+    account_id_b64: &str,
+    broadcast: bool,
+    timeout: Duration,
+) -> Result<RegistrationResult, String> {
+    let digits: String = pin_str.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
+    if digits.len() != 8 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("PS5 PIN must be exactly 8 digits".into());
+    }
+    let pin: u32 = digits.parse().map_err(|e| format!("invalid PIN: {e}"))?;
+
+    let decoded_acc = BASE64
+        .decode(account_id_b64.trim())
+        .map_err(|e| format!("invalid base64 account id: {e}"))?;
+    if decoded_acc.len() != 8 {
+        return Err(format!("account id must decode to 8 bytes, got {}", decoded_acc.len()));
+    }
+    let norm_acc = BASE64.encode(&decoded_acc);
+
+    // Step 1: UDP 9295 SRC3 -> RES3
+    let target_udp: SocketAddr = format!("{}:{REGIST_PORT}", host.trim())
+        .parse()
+        .map_err(|e| format!("invalid host address: {e}"))?;
+    let udp = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("udp bind failed: {e}"))?;
+    udp.set_broadcast(broadcast)
+        .map_err(|e| format!("set_broadcast failed: {e}"))?;
+    udp.set_read_timeout(Some(Duration::from_millis(250)))
+        .map_err(|e| format!("set_read_timeout failed: {e}"))?;
+    udp.send_to(b"SRC3\0", target_udp)
+        .map_err(|e| format!("SRC3 send failed: {e}"))?;
+
+    let deadline = Instant::now() + timeout;
+    let mut found_ip: Option<IpAddr> = None;
+    let mut ubuf = [0u8; 256];
+    while Instant::now() < deadline {
+        match udp.recv_from(&mut ubuf) {
+            Ok((n, addr)) if n >= 4 && &ubuf[..4] == b"RES3" => {
+                found_ip = Some(addr.ip());
+                break;
+            }
+            Ok(_) => continue,
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(e) => return Err(format!("RES3 recv failed: {e}")),
+        }
+    }
+    let found_ip = found_ip.ok_or_else(|| {
+        "Timed out waiting for RES3 from PS5. Keep 'Link Device' PIN screen open.".to_string()
+    })?;
+
+    std::thread::sleep(Duration::from_millis(100));
+
+    // Step 2: TCP 9295 POST /sie/ps5/rp/sess/rgst
+    let mut ambassador = [0u8; 16];
+    getrandom::getrandom(&mut ambassador).map_err(|e| format!("rng failed: {e}"))?;
+    let prefix = [b'A'; 0x1e0];
+    let (req, bright, iv) = build_regist_request(&norm_acc, pin, &ambassador, &prefix)?;
+
+    let tcp_addr = SocketAddr::new(found_ip, REGIST_PORT);
+    let mut tcp = TcpStream::connect_timeout(&tcp_addr, timeout)
+        .map_err(|e| format!("tcp connect failed: {e}"))?;
+    tcp.set_read_timeout(Some(timeout)).ok();
+    tcp.set_write_timeout(Some(timeout)).ok();
+    tcp.write_all(&req)
+        .map_err(|e| format!("tcp send failed: {e}"))?;
+
+    let mut raw = Vec::new();
+    let mut chunk = [0u8; 1500];
+    let header_end = loop {
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if raw.len() >= 4096 {
+            return Err("PS5 HTTP response header too large".into());
+        }
+        let n = tcp.read(&mut chunk).map_err(|e| format!("tcp read failed: {e}"))?;
+        if n == 0 {
+            return Err("PS5 closed connection before completing HTTP header".into());
+        }
+        raw.extend_from_slice(&chunk[..n]);
+    };
+
+    let head_text = String::from_utf8_lossy(&raw[..header_end]);
+    let mut lines = head_text.lines();
+    let status_line = lines.next().unwrap_or("");
+    let status_code = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(0);
+    let headers = parse_headers(&lines.collect::<Vec<_>>().join("\n"));
+    if status_code != 200 {
+        let reason = headers.get("rp-application-reason").cloned().unwrap_or_default();
+        return Err(format!("PS5 registration HTTP {status_code} RP-Application-Reason={reason}"));
+    }
+
+    let content_len: usize = headers
+        .get("content-length")
+        .ok_or_else(|| "missing Content-Length".to_string())?
+        .parse()
+        .map_err(|e| format!("invalid Content-Length: {e}"))?;
+
+    let mut body = raw[header_end + 4..].to_vec();
+    while body.len() < content_len {
+        let need = content_len - body.len();
+        let n = tcp
+            .read(&mut chunk[..need.min(chunk.len())])
+            .map_err(|e| format!("tcp body read failed: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    body.truncate(content_len);
+
+    let plaintext = aes_128_cfb_decrypt(&body, &bright, &iv);
+    parse_regist_payload(&found_ip.to_string(), &norm_acc, &plaintext)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_ddp_packets_and_responses() {
+        assert_eq!(
+            format_search_packet(PS5_DDP_VERSION),
+            b"SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n\0"
+        );
+        let cred = parse_regist_key_to_credential("0x01020304").unwrap();
+        assert_eq!(cred, 0x01020304);
+        let wake = format_wakeup_packet(cred, PS5_DDP_VERSION);
+        assert!(wake.ends_with(b"\0"));
+        let wake_s = String::from_utf8(wake).unwrap();
+        assert!(wake_s.contains(&format!("user-credential:{cred}\n")));
+
+        let standby = parse_ddp_response(
+            b"HTTP/1.1 620 Server Standby\nhost-id:AABBCCDDEEFF\nhost-name:PS5-Test\n\0",
+            "192.168.1.50",
+        );
+        assert_eq!(standby.state, "standby");
+        assert_eq!(standby.host_name.as_deref(), Some("PS5-Test"));
+
+        let awake = parse_ddp_response(
+            b"HTTP/1.1 200 Ok\nhost-id:AABBCCDDEEFF\nrunning-app-name:ProsperoSunshine\n\0",
+            "192.168.1.50",
+        );
+        assert_eq!(awake.state, "awake");
+        assert_eq!(awake.running_app_name.as_deref(), Some("ProsperoSunshine"));
+    }
+
+    #[test]
+    fn test_chiaki_ps5_official_vectors() {
+        let amb_iv = hex_to_bytes("3e7e7a825973adab2f694346bd44dab5").unwrap();
+        let amb_iv_arr: [u8; 16] = amb_iv.try_into().unwrap();
+        assert_eq!(
+            derive_iv(&amb_iv_arr, 0),
+            hex_to_bytes("9044408273f8044dca767b5a16394d64").unwrap().as_slice()
+        );
+        assert_eq!(
+            derive_regist_bright(0x1e, 78703893).unwrap(),
+            hex_to_bytes("e29d644c141b9d617431a56d34cfc17f").unwrap().as_slice()
+        );
+        let key_pre: [u8; 16] = hex_to_bytes("a44e2a165e20d30faa118bc77ca7dc11")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let iv_pre: [u8; 16] = hex_to_bytes("3fd0830ac730fc56752dbeb82c68a704")
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let pt = hex_to_bytes("080d80c7b22b9ff3e2d7c8a5b092d5008de6d774").unwrap();
+        let ct_exp = hex_to_bytes("5b7223d3e8d956a7b8706f68cb28852a06a5d2e0").unwrap();
+        let ct = aes_128_cfb_encrypt(&pt, &key_pre, &iv_pre);
+        assert_eq!(ct, ct_exp);
+        assert_eq!(aes_128_cfb_decrypt(&ct, &key_pre, &iv_pre), pt);
+    }
+
+    #[test]
+    fn test_regist_payload_parse() {
+        let sample = format!(
+            "PS5-Nickname: PS5-LivingRoom\r\nPS5-RegistKey: 3161326233633464\r\nPS5-Mac: aabbccddeeff\r\nRP-Key: {}\r\n",
+            "11".repeat(16)
+        );
+        let res = parse_regist_payload("192.168.1.50", "AAAAAAAAAAA=", sample.as_bytes()).unwrap();
+        assert_eq!(res.regist_key_plaintext, "1a2b3c4d");
+        assert_eq!(res.user_credential, 0x1a2b3c4d);
+        assert_eq!(res.mac.as_deref(), Some("AA:BB:CC:DD:EE:FF"));
+    }
+}

@@ -1,3 +1,5 @@
+mod ps_wake;
+
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -8,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State, Window};
 
 #[cfg(target_os = "windows")]
@@ -69,6 +71,44 @@ fn ui_config_path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("无法获取配置目录: {e}"))?;
     fs::create_dir_all(&dir).map_err(|e| format!("无法创建配置目录: {e}"))?;
     Ok(dir.join("shell-ui.json"))
+}
+
+fn ps_wake_store_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|e| format!("无法获取配置目录: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("无法创建配置目录: {e}"))?;
+    Ok(dir.join("ps-wake.json"))
+}
+
+fn load_ps_wake_map(app: &AppHandle) -> Result<serde_json::Map<String, Value>, String> {
+    let path = ps_wake_store_path(app)?;
+    if !path.exists() {
+        return Ok(serde_json::Map::new());
+    }
+    let raw = fs::read_to_string(path).map_err(|e| format!("读取 PS5 唤醒配置失败: {e}"))?;
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Object(m)) => Ok(m),
+        _ => Ok(serde_json::Map::new()),
+    }
+}
+
+fn save_ps_wake_map(app: &AppHandle, map: &serde_json::Map<String, Value>) -> Result<(), String> {
+    let path = ps_wake_store_path(app)?;
+    let raw = serde_json::to_string_pretty(&Value::Object(map.clone()))
+        .map_err(|e| format!("序列化 PS5 唤醒配置失败: {e}"))?;
+    fs::write(path, raw).map_err(|e| format!("保存 PS5 唤醒配置失败: {e}"))
+}
+
+fn ps_wake_public_entry(entry: &Value) -> Value {
+    json!({
+        "registered": true,
+        "host": entry.get("host").and_then(|v| v.as_str()).unwrap_or(""),
+        "nickname": entry.get("nickname").and_then(|v| v.as_str()).unwrap_or(""),
+        "mac": entry.get("mac").and_then(|v| v.as_str()).unwrap_or(""),
+        "registeredAt": entry.get("registeredAt").and_then(|v| v.as_u64()).unwrap_or(0),
+    })
 }
 
 fn resolve_moonlight(custom: &str) -> Result<PathBuf, String> {
@@ -287,10 +327,172 @@ async fn rpc_call(
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<RpcState>();
-        rpc_call_blocking(&app, &state, method, params, custom_path)
+        let delete_uuid = if method == "deleteHost" {
+            params
+                .as_ref()
+                .and_then(|p| p.get("uuid"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        } else {
+            None
+        };
+        let res = rpc_call_blocking(&app, &state, method, params, custom_path)?;
+        if let Some(uuid) = delete_uuid {
+            if let Ok(mut map) = load_ps_wake_map(&app) {
+                if map.remove(&uuid).is_some() {
+                    let _ = save_ps_wake_map(&app, &map);
+                }
+            }
+        }
+        Ok(res)
     })
     .await
     .map_err(|e| format!("RPC 任务异常: {e}"))?
+}
+
+#[tauri::command]
+fn ps_wake_list(app: AppHandle) -> Result<Value, String> {
+    let map = load_ps_wake_map(&app)?;
+    let mut out = serde_json::Map::new();
+    for (k, v) in &map {
+        out.insert(k.clone(), ps_wake_public_entry(v));
+    }
+    Ok(Value::Object(out))
+}
+
+#[tauri::command]
+async fn ps_wake_search(
+    host: Option<String>,
+    timeout_ms: Option<u64>,
+    ps4: Option<bool>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let timeout = Duration::from_millis(timeout_ms.unwrap_or(1500).clamp(400, 8000));
+        let found = ps_wake::search(target, timeout, ps4.unwrap_or(false))?;
+        serde_json::to_value(found).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("PS5 探测任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn ps_wake_register(
+    app: AppHandle,
+    host_id: String,
+    host: String,
+    pin: String,
+    account_id: String,
+    is_user_id: Option<bool>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw_acc = account_id.trim();
+        let treat_as_numeric = is_user_id.unwrap_or(false)
+            || (!raw_acc.is_empty() && raw_acc.bytes().all(|b| b.is_ascii_digit()));
+        let acc_b64 = if treat_as_numeric {
+            ps_wake::encode_psn_account_id_from_decimal(raw_acc)?
+        } else {
+            raw_acc.to_string()
+        };
+        let target = host.trim();
+        let use_broadcast = target.is_empty() || target == "255.255.255.255";
+        let reg_target = if target.is_empty() { "255.255.255.255" } else { target };
+        let res = ps_wake::register(reg_target, &pin, &acc_b64, use_broadcast, Duration::from_secs(8))?;
+        let entry = json!({
+            "host": res.host,
+            "nickname": res.nickname.unwrap_or_default(),
+            "registKeyPlaintext": res.regist_key_plaintext,
+            "userCredential": res.user_credential,
+            "rpKeyHex": res.rp_key_hex.unwrap_or_default(),
+            "rpKeyType": res.rp_key_type.unwrap_or_default(),
+            "mac": res.mac.unwrap_or_default(),
+            "accountIdB64": res.account_id_b64,
+            "registeredAt": res.registered_at,
+        });
+        let mut map = load_ps_wake_map(&app)?;
+        map.insert(host_id, entry.clone());
+        save_ps_wake_map(&app, &map)?;
+        Ok(ps_wake_public_entry(&entry))
+    })
+    .await
+    .map_err(|e| format!("PS5 注册任务异常: {e}"))?
+}
+
+#[tauri::command]
+fn ps_wake_import_key(
+    app: AppHandle,
+    host_id: String,
+    host: String,
+    regist_key_hex: String,
+    nickname: Option<String>,
+) -> Result<Value, String> {
+    let user_credential = ps_wake::parse_regist_key_to_credential(&regist_key_hex)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let entry = json!({
+        "host": host.trim(),
+        "nickname": nickname.unwrap_or_default().trim(),
+        "registKeyPlaintext": regist_key_hex.trim(),
+        "userCredential": user_credential,
+        "rpKeyHex": "",
+        "rpKeyType": "",
+        "mac": "",
+        "accountIdB64": "",
+        "registeredAt": now,
+    });
+    let mut map = load_ps_wake_map(&app)?;
+    map.insert(host_id, entry.clone());
+    save_ps_wake_map(&app, &map)?;
+    Ok(ps_wake_public_entry(&entry))
+}
+
+#[tauri::command]
+async fn ps_wake_wakeup(
+    app: AppHandle,
+    host_id: String,
+    host: Option<String>,
+    ps4: Option<bool>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let map = load_ps_wake_map(&app)?;
+        let entry = map
+            .get(&host_id)
+            .ok_or_else(|| "此主机尚未绑定 PS5 唤醒凭据".to_string())?;
+        let cred = entry
+            .get("userCredential")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| "PS5 唤醒凭据无效，请重新绑定".to_string())?;
+        let target = host
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                entry
+                    .get("host")
+                    .and_then(|v| v.as_str())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            })
+            .ok_or_else(|| "缺少 PS5 IP 地址".to_string())?
+            .to_string();
+        ps_wake::wakeup(&target, cred, ps4.unwrap_or(false), 3, Duration::from_millis(200))?;
+        Ok(json!({ "ok": true, "target": target }))
+    })
+    .await
+    .map_err(|e| format!("PS5 唤醒任务异常: {e}"))?
+}
+
+#[tauri::command]
+fn ps_wake_remove(app: AppHandle, host_id: String) -> Result<Value, String> {
+    let mut map = load_ps_wake_map(&app)?;
+    map.remove(&host_id);
+    save_ps_wake_map(&app, &map)?;
+    Ok(json!({ "ok": true }))
 }
 
 #[tauri::command]
@@ -370,6 +572,12 @@ pub fn run() {
             find_moonlight_binary,
             set_display_mode,
             quit_shell,
+            ps_wake_list,
+            ps_wake_search,
+            ps_wake_register,
+            ps_wake_import_key,
+            ps_wake_wakeup,
+            ps_wake_remove,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {

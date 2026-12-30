@@ -94,6 +94,10 @@ jobs:
         working-directory: shell/ui
         run: npm ci
 
+      - name: Test PS5 wake protocol vectors
+        working-directory: shell/src-tauri
+        run: cargo test ps_wake -- --nocapture
+
       - name: Build Tauri shell (no bundle)
         working-directory: shell
         run: npx --yes @tauri-apps/cli@2 build --no-bundle
