@@ -583,9 +583,9 @@ pub fn register(
 
     let mut body = raw[header_end + 4..].to_vec();
     while body.len() < content_len {
-        let need = content_len - body.len();
+        let max_read = (content_len - body.len()).min(chunk.len());
         let n = tcp
-            .read(&mut chunk[..need.min(chunk.len())])
+            .read(&mut chunk[..max_read])
             .map_err(|e| format!("tcp body read failed: {e}"))?;
         if n == 0 {
             break;
